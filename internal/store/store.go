@@ -90,24 +90,29 @@ func (s *Store) Migrate(ctx context.Context) error {
 	})
 }
 
-// Listen calls fn with an agent's id whenever it gets a message, and with "" when some may have been missed. It
-// returns when the connection drops or ctx ends.
-func (s *Store) Listen(ctx context.Context, fn func(agentID string)) error {
+// Listen calls onMessage with an agent's id whenever it gets a message, or with "" when some may have been missed, and
+// onWebhook whenever there's a webhook event to deliver. It returns when the connection drops or ctx ends.
+func (s *Store) Listen(ctx context.Context, onMessage func(agentID string), onWebhook func()) error {
 	conn, err := pgx.ConnectConfig(ctx, s.pool.Config().ConnConfig)
 	if err != nil {
 		return err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, `listen mailsend_message`); err != nil {
+	if _, err := conn.Exec(ctx, `listen mailsend_message; listen mailsend_webhook`); err != nil {
 		return err
 	}
-	fn("")
+	onMessage("")
+	onWebhook()
 	for {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
 			return err
 		}
-		fn(n.Payload)
+		if n.Channel == "mailsend_webhook" {
+			onWebhook()
+		} else {
+			onMessage(n.Payload)
+		}
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/dandan002/mailsend/internal/outbound"
 	"github.com/dandan002/mailsend/internal/secret"
 	"github.com/dandan002/mailsend/internal/store"
+	"github.com/dandan002/mailsend/internal/webhook"
 )
 
 // Each may hold a whole email in memory.
@@ -32,6 +33,7 @@ func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.
 	defer stop()
 
 	sender := outbound.New(cfg, st, log)
+	hooks := webhook.New(cfg, st, box, log)
 	a := api.New(cfg, st, box, sender.Wake, log)
 	in, err := inbound.New(cfg, st, net.DefaultResolver, log)
 	if err != nil {
@@ -51,7 +53,8 @@ func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.
 	}
 
 	var wg sync.WaitGroup
-	wg.Go(func() { a.Run(ctx) })
+	wg.Go(func() { a.Run(ctx, hooks.Wake) })
+	wg.Go(func() { hooks.Run(ctx) })
 	wg.Go(func() { verifyDomains(ctx, cfg, st, log) })
 	if cfg.Relay.Enabled() {
 		wg.Go(func() { sender.Run(ctx) })

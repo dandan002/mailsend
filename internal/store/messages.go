@@ -113,6 +113,9 @@ func saveOne(ctx context.Context, tx pgx.Tx, m Inbound) error {
 	if err := saveAttachments(ctx, tx, id, p.Attachments); err != nil {
 		return err
 	}
+	if err := emit(ctx, tx, a.ID, id, MessageReceived); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `select pg_notify('mailsend_message', $1)`, a.ID)
 	return err
 }
@@ -376,7 +379,9 @@ type Outcome struct {
 
 // Record saves an outcome. An email has failed only when nobody at all got it.
 func (s *Store) Record(ctx context.Context, id string, o Outcome) error {
-	_, err := s.pool.Exec(ctx, `update messages set
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var agentID, status string
+		err := tx.QueryRow(ctx, `update messages set
 		sent_at = coalesce(sent_at, case when $2::boolean then now() end),
 		provider_id = coalesce(provider_id, $3),
 		refused = refused || $4::text[],
@@ -384,8 +389,19 @@ func (s *Store) Record(ctx context.Context, id string, o Outcome) error {
 		status = case when cardinality($5::text[]) > 0 then 'queued' when $2 or sent_at is not null then 'sent' else 'failed' end,
 		next_attempt_at = case when cardinality($5::text[]) > 0 then now() + make_interval(secs => $6) end,
 		last_error = nullif($7, '')
-		where id = $1 and status = 'queued'`, id, o.Accepted, o.ProviderID, list(o.Refused), list(o.Retry), o.RetryIn.Seconds(), o.Error)
-	return err
+		where id = $1 and status = 'queued' returning agent_id::text, status`, id, o.Accepted, o.ProviderID, list(o.Refused), list(o.Retry), o.RetryIn.Seconds(), o.Error).Scan(&agentID, &status)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return nil // the agent was suspended meanwhile
+		case err != nil:
+			return err
+		case status == "sent":
+			return emit(ctx, tx, agentID, id, MessageSent)
+		case status == "failed":
+			return emit(ctx, tx, agentID, id, MessageFailed)
+		}
+		return nil
+	})
 }
 
 // lockAgent keeps an agent's messages in order: without it a later seq could commit first, and an agent asking for

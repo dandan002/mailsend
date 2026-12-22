@@ -31,6 +31,7 @@ import (
 	"github.com/dandan002/mailsend/internal/outbound"
 	"github.com/dandan002/mailsend/internal/secret"
 	"github.com/dandan002/mailsend/internal/store"
+	"github.com/dandan002/mailsend/internal/webhook"
 )
 
 // --- stand-ins
@@ -182,7 +183,9 @@ func start(t *testing.T, change func(*config.Config)) *env {
 	web := httptest.NewServer(a.Handler())
 	e.url, e.smtp = web.URL, inL.Addr().String()
 	var wg sync.WaitGroup
-	wg.Go(func() { a.Run(ctx) })
+	hooks := webhook.New(cfg, st, box, log)
+	wg.Go(func() { a.Run(ctx, hooks.Wake) })
+	wg.Go(func() { hooks.Run(ctx) })
 	wg.Go(func() { sender.Run(ctx) })
 	t.Cleanup(func() {
 		cancel()

@@ -53,9 +53,9 @@ func (h *hub) notify(agentID string) {
 	}
 }
 
-func (h *hub) run(ctx context.Context, st *store.Store, log *slog.Logger) {
+func (h *hub) run(ctx context.Context, st *store.Store, onWebhook func(), log *slog.Logger) {
 	for ctx.Err() == nil {
-		if err := st.Listen(ctx, h.notify); err != nil && ctx.Err() == nil {
+		if err := st.Listen(ctx, h.notify, onWebhook); err != nil && ctx.Err() == nil {
 			log.Warn("lost the database's notifications, reconnecting", "err", err)
 		}
 		select {

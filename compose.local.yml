@@ -12,6 +12,10 @@ services:
       MAILSEND_RELAY_USER: ""
       MAILSEND_RELAY_PASS: ""
       MAILSEND_RELAY_TLS: none
+      # Apps on this machine are at host.docker.internal.
+      MAILSEND_ALLOW_PRIVATE_WEBHOOKS: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports: !override
       - "127.0.0.1:8080:8080"
 

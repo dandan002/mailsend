@@ -12,7 +12,7 @@ agent  > POST /v1/agents {"name": "billing-bot", "join_token": "msj_..."}
 It's one Go program and Postgres. It receives mail with its own SMTP server and sends through Amazon SES or any other
 SMTP service.
 
-> **Early days.** Sign-up, sending, receiving, threads and MCP work. There are no webhooks or approvals yet, and it isn't
+> **Early days.** Sign-up, sending, receiving, threads, MCP and webhooks work. There are no approvals yet, and it isn't
 > ready for patient data. See [what's next](docs/DESIGN.md#order-of-work).
 
 ## Try it on your machine
@@ -85,6 +85,19 @@ claude mcp add --transport http mailsend https://mail.acme.com/mcp --header "Aut
 
 Setting up many agents the same way? Put the join token in that header instead, and each can sign up without being told
 it.
+
+## Webhooks
+
+Have mailsend call your app when an agent gets mail:
+
+```
+mailsend webhook add support@agents.acme.com https://app.acme.com/webhooks/mail
+```
+
+Agents can do it themselves too, with `POST /v1/webhooks`. Requests say which message arrived, not what's in it, and are
+signed the [Standard Webhooks](https://www.standardwebhooks.com) way. [`llms.txt`](internal/api/llms.txt) has the
+details. They must use `https`, and can't go to private addresses unless you set `MAILSEND_ALLOW_PRIVATE_WEBHOOKS=true`,
+for an app running beside mailsend.
 
 ## Run it
 
