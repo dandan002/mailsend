@@ -1,0 +1,117 @@
+// Mailsend gives AI agents their own email addresses on a domain you control.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/dandan002/mailsend/internal/config"
+	"github.com/dandan002/mailsend/internal/secret"
+	"github.com/dandan002/mailsend/internal/store"
+)
+
+const usage = `mailsend gives AI agents their own email addresses on a domain you control.
+
+  mailsend serve                              run the server
+
+  mailsend domain add <domain>                add a domain and show the DNS records it needs
+  mailsend domain check <domain>              look those records up, and verify the domain if they're right
+  mailsend domain list
+  mailsend domain catch-all <domain> <name>   send unclaimed addresses to one agent ("none" to stop)
+
+  mailsend token create <domain>              make a join token agents sign up with
+      [--uses N] [--expires 24h] [--label text]
+  mailsend token list
+  mailsend token revoke <id>
+
+  mailsend agent list
+  mailsend agent create <address>             make an agent yourself, and show its key
+      [--display-name text]
+  mailsend agent suspend <address>            stop an agent at once
+  mailsend agent resume <address>
+  mailsend agent rotate-key <address>         replace an agent's key, and show the new one
+
+Commands other than serve take --org <name>, for servers shared by several customers.
+Settings come from MAILSEND_* environment variables; see the README.
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Print(usage)
+			return
+		}
+		fmt.Fprintln(os.Stderr, "mailsend:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		return flag.ErrHelp
+	}
+	cmd := args[0]
+	args = args[1:]
+	if cmd != "serve" {
+		if len(args) == 0 {
+			return fmt.Errorf("unknown command %q; see mailsend help", cmd)
+		}
+		cmd, args = cmd+" "+args[0], args[1:]
+	}
+	c, ok := commands[cmd]
+	if cmd != "serve" && !ok {
+		return fmt.Errorf("unknown command %q; see mailsend help", cmd)
+	}
+
+	cfg, err := config.FromEnv()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		return err
+	}
+	box, err := secret.LoadBox(cfg.SecretKey, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	if cmd == "serve" {
+		return serve(ctx, cfg, st, box)
+	}
+
+	a := &admin{cfg: cfg, store: st, box: box}
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.Usage = func() {}
+	org := fs.String("org", "default", "")
+	if c.flags != nil {
+		c.flags(a, fs)
+	}
+	// Flags may come before or after the rest.
+	var rest []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if args = fs.Args(); len(args) > 0 {
+			rest, args = append(rest, args[0]), args[1:]
+		}
+	}
+	if len(rest) != c.args {
+		return fmt.Errorf("%q takes %d argument(s), not %d; see mailsend help", cmd, c.args, len(rest))
+	}
+	if a.org, err = st.Org(ctx, *org); err != nil {
+		return err
+	}
+	return c.run(a, ctx, rest)
+}
