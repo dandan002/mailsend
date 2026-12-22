@@ -36,6 +36,11 @@ const usage = `mailsend gives AI agents their own email addresses on a domain yo
   mailsend agent resume <address>
   mailsend agent rotate-key <address>         replace an agent's key, and show the new one
 
+  mailsend webhook add <address> <url>        tell an app when an agent gets mail
+      [--events message.received,message.sent,message.failed]
+  mailsend webhook list <address>
+  mailsend webhook delete <address> <id>
+
 Commands other than serve take --org <name>, for servers shared by several customers.
 Settings come from MAILSEND_* environment variables; see the README.
 `

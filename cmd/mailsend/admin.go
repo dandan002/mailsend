@@ -29,6 +29,7 @@ type admin struct {
 	uses                int
 	expires             time.Duration
 	label, displayName  string
+	events              string
 	verifyWithoutChecks bool
 }
 
@@ -58,6 +59,9 @@ var commands = map[string]command{
 	"agent suspend":    {1, nil, (*admin).agentSuspend},
 	"agent resume":     {1, nil, (*admin).agentResume},
 	"agent rotate-key": {1, nil, (*admin).agentRotateKey},
+	"webhook add":      {2, func(a *admin, f *flag.FlagSet) { f.StringVar(&a.events, "events", store.MessageReceived, "") }, (*admin).webhookAdd},
+	"webhook list":     {1, nil, (*admin).webhookList},
+	"webhook delete":   {2, nil, (*admin).webhookDelete},
 }
 
 func (a *admin) domainAdd(ctx context.Context, args []string) error {
@@ -264,11 +268,53 @@ func (a *admin) agentRotateKey(ctx context.Context, args []string) error {
 	})
 }
 
-func (a *admin) withAgent(ctx context.Context, address string, fn func(context.Context, string) error) error {
+func (a *admin) webhookAdd(ctx context.Context, args []string) error {
+	ag, err := a.agent(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	w, key, err := api.AddWebhook(ctx, a.cfg, a.store, a.box, ag, args[1], strings.Split(a.events, ","))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s\n%s\n\nThe first is its id, the second the secret its requests are signed with, shown only now.\n", w.ID, key)
+	return nil
+}
+
+func (a *admin) webhookList(ctx context.Context, args []string) error {
+	ag, err := a.agent(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	ws, err := a.store.Webhooks(ctx, ag.ID)
+	if err != nil {
+		return err
+	}
+	return table("ID\tURL\tEVENTS", func(t *tabwriter.Writer) {
+		for _, w := range ws {
+			fmt.Fprintf(t, "%s\t%q\t%s\n", w.ID, w.URL, strings.Join(w.Events, ","))
+		}
+	})
+}
+
+func (a *admin) webhookDelete(ctx context.Context, args []string) error {
+	ag, err := a.agent(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	return a.store.DeleteWebhook(ctx, ag.ID, args[1])
+}
+
+func (a *admin) agent(ctx context.Context, address string) (store.Agent, error) {
 	ag, err := a.store.AgentByAddress(ctx, a.org, address)
 	if errors.Is(err, store.ErrNotFound) {
-		return fmt.Errorf("there's no agent at %s", address)
+		return ag, fmt.Errorf("there's no agent at %s", address)
 	}
+	return ag, err
+}
+
+func (a *admin) withAgent(ctx context.Context, address string, fn func(context.Context, string) error) error {
+	ag, err := a.agent(ctx, address)
 	if err != nil {
 		return err
 	}

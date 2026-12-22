@@ -29,6 +29,8 @@ type Config struct {
 	// SendsPerHour and SendsPerThreadHour stop a runaway agent, or two auto-repliers answering each other. 0 is no limit.
 	SendsPerHour       int
 	SendsPerThreadHour int
+	// AllowPrivateWebhooks lets webhooks use http and addresses on private networks, for apps running beside mailsend.
+	AllowPrivateWebhooks bool
 }
 
 // Relay is the SMTP service outgoing mail goes through.
@@ -91,6 +93,11 @@ func FromEnv() (Config, error) {
 		return c, fmt.Errorf("MAILSEND_DATABASE_URL is not set")
 	}
 	c.BaseURL = strings.TrimRight(env("MAILSEND_BASE_URL", "https://"+c.Hostname), "/")
+	allow, err := strconv.ParseBool(env("MAILSEND_ALLOW_PRIVATE_WEBHOOKS", "false"))
+	if err != nil {
+		return c, fmt.Errorf("MAILSEND_ALLOW_PRIVATE_WEBHOOKS must be true or false")
+	}
+	c.AllowPrivateWebhooks = allow
 	switch c.Relay.TLS {
 	case "starttls", "tls", "none":
 	default:

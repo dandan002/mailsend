@@ -39,10 +39,11 @@ func New(cfg config.Config, st *store.Store, box *secret.Box, wake func(), log *
 	return &API{cfg: cfg, store: st, box: box, wake: wake, log: log, stopping: make(chan struct{})}
 }
 
-// Run listens for new mail, to wake waiting agents, until ctx ends.
-func (a *API) Run(ctx context.Context) {
+// Run listens for news from the database until ctx ends: new mail, to wake waiting agents, and webhook events, for
+// which it calls onWebhook.
+func (a *API) Run(ctx context.Context, onWebhook func()) {
 	defer close(a.stopping)
-	a.hub.run(ctx, a.store, a.log)
+	a.hub.run(ctx, a.store, onWebhook, a.log)
 }
 
 func (a *API) Handler() http.Handler {
@@ -62,6 +63,12 @@ func (a *API) Handler() http.Handler {
 	m.Handle("POST /v1/messages/{id}/unread", a.agent(a.setRead(false)))
 	m.Handle("GET /v1/messages/{id}/raw", a.agent(a.raw))
 	m.Handle("GET /v1/messages/{id}/attachments/{attachment}", a.agent(a.attachment))
+	m.Handle("GET /v1/webhooks", a.agent(a.listWebhooks))
+	m.Handle("POST /v1/webhooks", a.agent(a.addWebhook))
+	m.Handle("DELETE /v1/webhooks/{id}", a.agent(a.deleteWebhook))
+	m.Handle("POST /v1/webhooks/{id}/test", a.agent(a.testWebhook))
+	m.Handle("GET /v1/webhooks/{id}/deliveries", a.agent(a.listDeliveries))
+	m.Handle("POST /v1/webhooks/{id}/deliveries/{delivery}/retry", a.agent(a.retryDelivery))
 	m.Handle("GET /v1/threads", a.agent(a.listThreads))
 	m.Handle("GET /v1/threads/{id}", a.agent(a.getThread))
 	return m
@@ -96,6 +103,8 @@ func asProblem(err error) (problem, bool) {
 		return problem{http.StatusConflict, "name_taken", "Another agent has that name. Pick a different one."}, true
 	case errors.Is(err, store.ErrRateLimited):
 		return problem{http.StatusTooManyRequests, "rate_limited", err.Error()}, true
+	case errors.Is(err, store.ErrTooManyWebhooks):
+		return problem{http.StatusConflict, "too_many_webhooks", "You have 10 webhooks, which is the most. Delete one first."}, true
 	case errors.Is(err, store.ErrIdempotencyReuse):
 		return problem{http.StatusConflict, "idempotency_key_reused", "That Idempotency-Key was used for a different email. Use a new one."}, true
 	}
@@ -118,7 +127,7 @@ func handler(a *API, fn func(http.ResponseWriter, *http.Request) (any, error)) h
 		}
 		if v != nil {
 			status := http.StatusOK
-			if r.Pattern == "POST /v1/agents" {
+			if r.Pattern == "POST /v1/agents" || r.Pattern == "POST /v1/webhooks" {
 				status = http.StatusCreated
 			}
 			writeJSON(w, status, v)

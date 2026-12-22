@@ -52,6 +52,9 @@ agent ──HTTPS──▶ API ─▶ write, sign ─▶ outbox ─────�
 - **MCP** is served at `/mcp` by the same program, over the same code as the REST API. It keeps nothing between requests.
   A connection's login is usually fixed before an agent has a key, so without one the tools take the key as an argument:
   an agent can sign up and carry on without anyone changing its settings.
+- **Webhooks** are queued in the same transaction as the message they're about, so neither exists without the other, and
+  tried again for about a day. They go only to public addresses, checked as each connection is made, so an agent that's
+  been tricked can't use the server to reach the network it's on. Whoever runs it can lift that.
 - **Logs** never have addresses, subjects or bodies.
 
 ## HIPAA
@@ -63,13 +66,13 @@ No software is HIPAA compliant by itself: it depends on how it's run and the agr
 - [ ] a record of every time a message is read, and by which key
 - [ ] retention: delete mail after a set time
 - [ ] TLS required on the way in, and an explicit choice about recipients whose servers lack it
-- [ ] webhooks that say mail arrived without saying what's in it
+- [x] webhooks that say mail arrived without saying what's in it
 - [ ] the guide: agreements with the host, the relay, and whoever runs the model reading the mail
 
 ## Order of work
 
 1. **Sign-up, sending, receiving and threads over REST.** Done.
-2. **MCP server.** Done. Next, signed webhooks, then approvals: an optional setting that holds an agent's mail to new
+2. **MCP server and signed webhooks.** Done. Next, approvals: an optional setting that holds an agent's mail to new
    people, with a small page to approve or reject it.
 3. **First real deployment**, moving an existing product's agent off a hosted service.
 4. **SES receiving**, for hosts without port 25.
