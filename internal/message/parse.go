@@ -91,6 +91,9 @@ func Parse(raw []byte, envelopeFrom string) Parsed {
 		p.Text = HTMLToText(p.HTML)
 	}
 	p.NewText = NewText(p.Text)
+	if ct, _, _ := h.ContentType(); ct == "multipart/report" && len(p.InReplyTo) == 0 {
+		p.InReplyTo = returned(p.Attachments)
+	}
 	p.Automated = automated(h, p.From.Address, envelopeFrom)
 	return p
 }
@@ -133,6 +136,22 @@ func walk(p *Parsed, r *gomail.Reader) {
 			})
 		}
 	}
+}
+
+// returned is the id of the email a bounce is about, from the copy bounces carry. They seldom name it any other way.
+func returned(parts []Attachment) []string {
+	for _, a := range parts {
+		if a.ContentType != "message/rfc822" && a.ContentType != "text/rfc822-headers" {
+			continue
+		}
+		// The copy may be only headers, with no blank line after them.
+		if m, err := mail.ReadMessage(io.MultiReader(bytes.NewReader(a.Data), strings.NewReader("\r\n\r\n"))); err == nil {
+			if id := firstID(m.Header.Get("Message-Id")); id != "" {
+				return []string{id}
+			}
+		}
+	}
+	return []string{}
 }
 
 func tolerable(err error) bool {

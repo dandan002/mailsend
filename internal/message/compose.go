@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,16 +33,12 @@ type Outgoing struct {
 // Compose writes an email's source.
 func Compose(o Outgoing) ([]byte, error) {
 	var h gomail.Header
-	h.SetAddressList("From", []*gomail.Address{{Name: o.From.Name, Address: o.From.Address}})
+	h.Set("From", formatAddress(o.From))
 	for key, list := range map[string][]string{"To": o.To, "Cc": o.Cc} {
 		if len(list) == 0 {
 			continue
 		}
-		addrs := make([]*gomail.Address, len(list))
-		for i, a := range list {
-			addrs[i] = &gomail.Address{Address: a}
-		}
-		h.SetAddressList(key, addrs)
+		h.Set(key, strings.Join(list, ", "))
 	}
 	h.SetSubject(oneLine(o.Subject))
 	h.SetDate(o.Date)
@@ -98,6 +95,20 @@ func Compose(o Outgoing) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+var plainName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+( [A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$")
+
+// formatAddress writes an address without quotes or brackets it doesn't need. SES takes those off, and since these
+// headers are signed, that would break the signature.
+func formatAddress(a Address) string {
+	switch {
+	case a.Name == "":
+		return a.Address
+	case plainName.MatchString(a.Name) && !strings.Contains(a.Name, "=?"):
+		return a.Name + " <" + a.Address + ">"
+	}
+	return (&gomail.Address{Name: a.Name, Address: a.Address}).String()
 }
 
 func writeBodies(w *gomail.InlineWriter, o Outgoing) error {

@@ -98,6 +98,41 @@ func TestAutomated(t *testing.T) {
 	}
 }
 
+// Addresses go out as SES would rewrite them, or its rewriting breaks the signature. The first two are what it did to
+// a real email.
+func TestAddressFormat(t *testing.T) {
+	for want, a := range map[string]Address{
+		"lantern@a.example":                        {"", "lantern@a.example"},
+		"Harbor <harbor@a.example>":                {"Harbor", "harbor@a.example"},
+		"Billing Bot <b@a.example>":                {"Billing Bot", "b@a.example"},
+		`"Bot, the" <b@a.example>`:                 {"Bot, the", "b@a.example"},
+		"=?utf-8?q?Ana_L=C3=B3pez?= <b@a.example>": {"Ana López", "b@a.example"},
+	} {
+		if got := formatAddress(a); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
+func TestBounce(t *testing.T) {
+	// Shaped like the ones SES sends.
+	bounce := func(kind, copy string) Parsed {
+		return Parse(eml("From: MAILER-DAEMON@us-east-2.amazonses.com\nTo: bot@a.example\nMessage-ID: <b@us-east-2.amazonses.com>\nContent-Type: multipart/report; boundary=\"b\"; report-type=delivery-status",
+			"--b\nContent-Type: text/plain\n\nAn error occurred\n--b\nContent-Type: message/delivery-status\n\nStatus: 5.1.1\n--b\nContent-Type: "+kind+"\n\n"+copy+"\n--b--"), "")
+	}
+	for _, p := range []Parsed{
+		bounce("message/rfc822", "Message-ID: <0100-x@us-east-2.amazonses.com>\nSubject: Hi\n\nbody"),
+		bounce("text/rfc822-headers", "Subject: Hi\nMessage-ID: <0100-x@us-east-2.amazonses.com>"),
+	} {
+		if !p.Automated || len(p.InReplyTo) != 1 || p.InReplyTo[0] != "<0100-x@us-east-2.amazonses.com>" {
+			t.Errorf("got %+v", p)
+		}
+	}
+	if p := bounce("message/rfc822", "junk"); len(p.InReplyTo) != 0 {
+		t.Errorf("got %v", p.InReplyTo)
+	}
+}
+
 // Whatever arrives must parse without panicking, into text Postgres will take.
 func FuzzParse(f *testing.F) {
 	f.Add([]byte("From: a@x.example\r\n\r\nhi\x00\xff"))
