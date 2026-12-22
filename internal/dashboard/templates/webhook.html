@@ -1,0 +1,10 @@
+{{define "page"}}{{$h := .D.Hook}}
+<a class="back" href="/dashboard/webhooks">{{template "icon" "back"}}Webhooks</a>
+<div class="head"><div><h1>{{$h.URL}}</h1><p class="lead"><a href="/dashboard/agents/{{$h.AgentID}}">{{$h.Agent}}</a></p><p class="lead">{{join $h.Events ", "}}</p></div>
+<div class="actions"><form method="post" action="/dashboard/webhooks/{{$h.ID}}/test"><button>Send test</button></form><form method="post" action="/dashboard/webhooks/{{$h.ID}}/delete" data-confirm="Remove this webhook?"><button class="red">Remove</button></form></div></div>
+<section><h2>Events</h2>{{if .D.Deliveries}}<div class="scroll panel"><table><thead><tr><th>Status</th><th>Event</th><th>Result</th><th class="end">When</th><th class="end"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .D.Deliveries}}<tr><td>{{if eq .Status "delivered"}}<span class="status">Delivered</span>{{else if eq .Status "failed"}}<span class="status bad">Failed</span>{{else}}<span class="status wait">{{if .Attempts}}Retrying{{else}}Waiting{{end}}</span>{{end}}</td>
+<td>{{if .MessageID}}<a href="/dashboard/emails/{{.MessageID}}">{{.Type}}</a>{{else}}{{.Type}}{{end}}</td><td>{{if .LastError}}{{.LastError}}{{if and .NextAttempt (eq .Status "pending")}}. Next try {{ago .NextAttempt}}{{end}}{{else if .LastStatus}}HTTP {{.LastStatus}}{{end}}</td><td class="end">{{ago .CreatedAt}}</td>
+<td class="end">{{if ne .Status "pending"}}<form method="post" action="/dashboard/webhooks/{{$h.ID}}/deliveries/{{.ID}}/retry"><button class="quiet">Resend</button></form>{{end}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<p class="lead">No events yet</p>{{end}}</section>
+{{end}}

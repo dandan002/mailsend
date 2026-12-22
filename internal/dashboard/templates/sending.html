@@ -1,0 +1,24 @@
+{{define "page"}}{{$d := .D}}{{$f := $d.Form}}
+<div class="head"><h1>Sending</h1></div>
+{{if $d.On}}<div class="panel bar"><div><h2>{{$d.Name}}</h2><p>{{$d.Now.Host}}:{{$d.Now.Port}}{{if $d.Now.User}}, {{$d.Now.User}}{{end}}</p>{{if $d.FromEnv}}<p>Set by environment variables.</p>{{end}}</div>
+{{if not (or $d.FromEnv $d.Editing)}}<div class="actions"><a class="button" href="/dashboard/sending?edit">Change</a><form method="post" action="/dashboard/sending" data-confirm="Turn off sending? Agents will only receive mail."><button name="off" value="1" class="red">Turn off</button></form></div>{{end}}</div>{{end}}
+
+{{if and $d.Editing (not $d.FromEnv)}}
+<form method="post" action="/dashboard/sending" class="panel form connect">
+  {{if $d.Problem}}<div class="error" role="alert">{{$d.Problem}}{{if $d.Detail}}<code>{{$d.Detail}}</code>{{end}}</div>{{end}}
+  <fieldset><legend>Service</legend><div class="choices">{{range $d.Providers}}<label class="choice"><input type="radio" name="provider" value="{{.ID}}" id="p-{{.ID}}"{{if eq .ID $f.Provider}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div>
+  {{range $d.Providers}}{{if .Hint}}<p class="hint for-{{.ID}}">{{.Hint}} <a href="{{.Link}}" target="_blank" rel="noreferrer">{{if eq .ID "ses"}}Create SMTP credentials{{else}}Open {{.Name}}{{end}}{{template "icon" "external"}}</a></p>{{end}}{{end}}</fieldset>
+  <div class="only-ses"><label for="region">AWS region</label><select id="region" name="region">{{range $d.Regions}}<option{{if eq . $f.Region}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+  <div class="only-other row"><div class="grow"><label for="host">Server</label><input id="host" name="host" value="{{$f.Host}}" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></div><div><label for="port">Port</label><input id="port" name="port" inputmode="numeric" value="{{$f.Port}}" size="5"></div>
+  <div><label for="tls">Encryption</label><select id="tls" name="tls"><option value="starttls"{{if eq $f.TLS "starttls"}} selected{{end}}>STARTTLS (587)</option><option value="tls"{{if eq $f.TLS "tls"}} selected{{end}}>TLS (465)</option><option value="none"{{if eq $f.TLS "none"}} selected{{end}}>None</option></select></div></div>
+  <div class="needs-user"><label for="user">SMTP username</label><input id="user" name="user" value="{{$f.User}}" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+  <div><label for="pass"><span class="pass-key">API key</span><span class="pass-word">SMTP password</span></label><input id="pass" name="pass" type="password" autocomplete="new-password"{{if $f.HasPass}} placeholder="Leave blank to keep current"{{end}}><p class="hint">Stored encrypted</p></div>
+  <div class="actions"><button class="primary" data-busy="Connecting…">Connect</button>{{if $d.OfferForce}}<button name="force" value="1">Save anyway</button>{{end}}{{if $d.On}}<a class="button quiet" href="/dashboard/sending">Cancel</a>{{end}}</div>
+</form>
+{{end}}
+{{if and $d.On (not $d.Editing)}}
+<section><h2>Test email</h2>
+{{if $d.Agents}}<form method="post" action="/dashboard/sending/test" class="panel form"><div class="row"><div class="grow"><label for="agent">From</label><select id="agent" name="agent">{{range $d.Agents}}{{if not .SuspendedAt}}<option value="{{.ID}}">{{.Address}}</option>{{end}}{{end}}</select></div><div class="grow"><label for="to">To</label><input id="to" name="to" type="email" placeholder="you@example.com" required></div></div>{{if eq $f.Provider "ses"}}<p class="hint">SES sandbox accounts can only send to verified addresses.</p>{{end}}<div class="actions"><button class="primary">Send test</button></div></form>
+{{else}}<p class="lead">You need an agent to send from. <a href="/dashboard/agents?invite">Invite agent</a></p>{{end}}</section>
+{{end}}
+{{end}}

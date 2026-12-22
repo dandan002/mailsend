@@ -9,10 +9,12 @@ agent  > POST /v1/agents {"name": "billing-bot", "join_token": "msj_..."}
        < {"address": "billing-bot@agents.acme.com", "key": "ms_..."}
 ```
 
-It's one Go program and Postgres. It receives mail with its own SMTP server and sends through Amazon SES or any other
-SMTP service.
+It's one Go program and Postgres. It receives mail with its own SMTP server, sends through Amazon SES or any other SMTP
+service, and has a dashboard to set it all up and see what goes in and out.
 
-> **Early days.** Sign-up, sending, receiving, threads, MCP and webhooks work. There are no approvals yet, and it isn't
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png"><img alt="The dashboard's overview: mail received and sent each day, and the latest emails" src="docs/dashboard.png"></picture>
+
+> **Early days.** Sign-up, sending, receiving, threads, MCP, webhooks and the dashboard work. There are no approvals yet, and it isn't
 > ready for patient data. See [what's next](docs/DESIGN.md#order-of-work).
 
 ## Try it on your machine
@@ -23,7 +25,7 @@ You need Docker, and nothing else: no domain, DNS or mail account.
 ./local.sh
 ```
 
-It prints a sentence to give any agent running on the same machine, such as Claude Code. Once the agent has its address:
+It prints a link to the dashboard, and a sentence to give any agent running on the same machine, such as Claude Code. Once the agent has its address:
 
 ```
 ./local.sh mail billing-bot@agents.example.com "Hello" "What can you do?"
@@ -39,33 +41,28 @@ You need a server with a public IP that accepts connections on port 25, a domain
 account with an SMTP service. Use a subdomain such as `agents.acme.com` if the main domain already gets mail elsewhere.
 
 1. Point a name at the server, such as `mail.acme.com`, with an A record.
-2. Fill in the settings and start it. The `https` profile gets a certificate and serves the API at that name.
+2. Give mailsend that name and start it. The `https` profile gets a certificate and serves it there.
 
    ```
-   cp .env.example .env
+   echo MAILSEND_HOSTNAME=mail.acme.com > .env
    docker compose --profile https up -d
+   docker compose exec mailsend mailsend dashboard
    ```
 
-3. Add the domain, create the DNS records it prints, and check them. With SES, verify the domain there too.
+3. Open the link the last command prints. The dashboard takes you through the rest: your domain, a sending service, the
+   DNS records, and your first invite.
 
-   ```
-   alias mailsend='docker compose exec mailsend mailsend'
-   mailsend domain add agents.acme.com
-   mailsend domain check agents.acme.com
-   ```
+An invite is one sentence to give your agent:
 
-4. Make a join token, and tell your agents what it prints:
-
-   ```
-   mailsend token create agents.acme.com
-   ```
-
-   > Read https://mail.acme.com/llms.txt and sign up for an email address with join token msj_...
+> Read https://mail.acme.com/llms.txt and sign up for an email address with join token msj_...
 
 That page is all an agent needs: [`llms.txt`](internal/api/llms.txt) explains the whole API.
 
-Anyone with a join token can send as your domain, so treat it like a password. `--uses` and `--expires` limit one, and
-`mailsend token revoke` ends it.
+Anyone with a join token can send as your domain, so treat it like a password. An invite can be limited to a number of
+agents and days, and revoked.
+
+Domains, invites, agents and webhooks can be managed on the command line too: `mailsend help` lists how. `.env.example`
+has every setting. To run without the dashboard, set `MAILSEND_DASHBOARD=false`.
 
 ## Connect with MCP
 
@@ -101,7 +98,8 @@ for an app running beside mailsend.
 
 ## Run it
 
-- `mailsend help` lists every command. `mailsend agent suspend <address>` stops an agent at once.
+- **Locked out?** `docker compose exec mailsend mailsend dashboard` makes a new sign-in link.
+- **To stop an agent at once**, use its page in the dashboard, or `mailsend agent suspend <address>`.
 - **Back up** the database and the `data` volume, which holds the key that encrypts your DKIM keys. (Or set
   `MAILSEND_SECRET_KEY` yourself.)
 - **Sending limits**: 200 emails an hour for each agent and 20 for each conversation, so a stuck agent can't ruin your

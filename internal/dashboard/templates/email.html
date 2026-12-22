@@ -1,0 +1,27 @@
+{{define "page"}}{{$d := .D}}{{$m := $d.M}}
+<a class="back" href="/dashboard/emails">{{template "icon" "back"}}Emails</a>
+<div class="head"><div><h1>{{.Title}}</h1><p class="lead">{{template "status" $m.Status}} {{at $m.CreatedAt}}</p></div><div class="actions"><a class="button" href="/dashboard/emails/{{$m.ID}}/raw">{{template "icon" "download"}}Download</a></div></div>
+<div class="reading"><div>
+  <dl class="meta panel">
+    <div><dt>From</dt><dd>{{if $m.FromName}}{{$m.FromName}} {{end}}{{if $m.FromName}}<span class="hint">{{$m.From}}</span>{{else}}{{$m.From}}{{end}}</dd></div>
+    <div><dt>To</dt><dd>{{join $m.To ", "}}</dd></div>
+    {{if $m.Cc}}<div><dt>Cc</dt><dd>{{join $m.Cc ", "}}</dd></div>{{end}}
+    {{if $m.Bcc}}<div><dt>Bcc</dt><dd>{{join $m.Bcc ", "}}</dd></div>{{end}}
+    <div><dt>Agent</dt><dd><a href="/dashboard/agents/{{$d.Agent.ID}}">{{$d.Agent.Address}}</a></dd></div>
+    {{range $m.Attachments}}<div><dt>File</dt><dd><a href="/dashboard/emails/{{$m.ID}}/attachments/{{.ID}}">{{.Filename}}</a> <span class="hint">{{size .Size}}</span></dd></div>{{end}}
+  </dl>
+  <div class="panel pad body" data-tabs>
+    <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="text">Text</button>{{if $m.HTML}}<button role="tab" aria-selected="false" data-tab="html">HTML</button>{{end}}<button role="tab" aria-selected="false" data-tab="headers">Headers</button></div>
+    <div role="tabpanel" data-panel="text"><pre>{{if $m.Text}}{{$m.Text}}{{else}}(no text){{end}}</pre></div>
+    {{if $m.HTML}}<div role="tabpanel" data-panel="html"><p class="hint">Remote images are blocked.</p><iframe src="/dashboard/emails/{{$m.ID}}/html" sandbox loading="lazy" title="The email as HTML"></iframe></div>{{end}}
+    <div role="tabpanel" data-panel="headers" class="scroll"><table class="kv"><tbody>{{range $d.Headers}}<tr><th>{{.Name}}</th><td>{{.Value}}</td></tr>{{end}}</tbody></table></div>
+  </div>
+</div>
+<aside>
+  <section class="panel pad"><h2>{{if eq $m.Direction "in"}}Sender{{else}}History{{end}}</h2>
+  {{if eq $m.Direction "in"}}{{if $m.SenderVerified}}<p class="status good">Verified</p>{{else}}<p class="status wait">Not verified. Could be forged.</p>{{end}}
+  <ul class="checks"><li>SPF <b>{{or $m.SPF "none"}}</b></li><li>DKIM <b>{{or $m.DKIM "none"}}</b></li><li>DMARC <b>{{or $m.DMARC "none"}}</b></li></ul>{{if $m.Automated}}<p class="hint">Automated. Agents are told not to reply.</p>{{end}}
+  {{else}}<ol class="events"><li>Created {{at $m.CreatedAt}}</li>{{if $m.SentAt}}<li>Sent {{at $m.SentAt}}</li>{{end}}{{range $m.Refused}}<li class="bad">Refused: {{.}}</li>{{end}}{{if $m.Error}}<li class="bad">{{$m.Error}}</li>{{end}}{{if and (eq $m.Status "queued") (not $m.Error)}}<li>Waiting</li>{{else if eq $m.Status "queued"}}<li>Will retry</li>{{end}}</ol>{{end}}</section>
+  {{if gt (len $d.Thread) 1}}<section class="panel pad"><h2>Conversation</h2><ol class="thread">{{range $d.Thread}}<li{{if eq .ID $m.ID}} aria-current="true"{{end}}><a href="/dashboard/emails/{{.ID}}"><b>{{or .FromName .From}}</b><span>{{.NewText}}</span></a><small>{{ago .CreatedAt}}</small></li>{{end}}</ol></section>{{end}}
+</aside></div>
+{{end}}

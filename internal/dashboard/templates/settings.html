@@ -1,0 +1,15 @@
+{{define "page"}}{{$d := .D}}
+<div class="head"><h1>Settings</h1></div>
+<div class="stack">
+<section class="panel pad"><h2>Password</h2>{{if not $d.HasPassword}}<p>Not set. Without one, you need a new sign-in link each time.</p>{{end}}<a class="button{{if not $d.HasPassword}} primary{{end}}" href="/dashboard/password">{{if $d.HasPassword}}Change{{else}}Set{{end}} password</a></section>
+<section class="panel pad"><h2>Endpoints</h2><dl class="facts">
+<div><dt>Agent instructions</dt><dd><code>{{.BaseURL}}/llms.txt</code>{{template "copy" (print .BaseURL "/llms.txt")}}</dd></div>
+<div><dt>API</dt><dd><code>{{.BaseURL}}/v1</code>{{template "copy" (print .BaseURL "/v1")}}</dd></div>
+<div><dt>MCP</dt><dd><code>{{.BaseURL}}/mcp</code>{{template "copy" (print .BaseURL "/mcp")}}</dd></div></dl></section>
+<section class="panel pad"><h2>Server</h2><p>Set by environment variables.</p><dl class="facts">
+<div><dt>Hostname</dt><dd>{{.Host}}</dd></div>
+<div><dt>Largest email</dt><dd>{{$d.MaxMB}} MB</dd></div>
+<div><dt>Send limit per agent</dt><dd>{{if $d.PerHour}}{{num $d.PerHour}} per hour{{else}}None{{end}}{{if $d.PerThread}}, {{num $d.PerThread}} per conversation{{end}}</dd></div>
+<div><dt>Private webhook URLs</dt><dd>{{if $d.Private}}Allowed{{else}}Blocked{{end}}</dd></div></dl></section>
+</div>
+{{end}}

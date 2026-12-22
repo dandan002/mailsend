@@ -1,0 +1,29 @@
+{{define "page"}}{{$d := .D}}{{$dom := $d.Domain}}
+<a class="back" href="/dashboard/domains">{{template "icon" "back"}}Domains</a>
+<div class="head"><div><h1>{{$dom.Name}}</h1><p>{{template "verified" $dom}}</p></div>
+<div class="actions"><a class="button" href="/dashboard/domains/{{$dom.ID}}/zone">{{template "icon" "download"}}Download records</a>{{if $dom.VerifiedAt}}<a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a>{{end}}</div></div>
+{{if and $d.Localhost (not $dom.VerifiedAt)}}<div class="panel bar"><div><h2>Running locally</h2><p>You don't need DNS on this machine.</p></div><form method="post" action="/dashboard/domains/{{$dom.ID}}/skip-dns"><button class="primary">Skip DNS</button></form></div>{{end}}
+{{if and (not $d.Sending) (not $dom.VerifiedAt) (not $d.Localhost)}}<div class="panel bar"><div><h2>Connect a sending service first</h2><p>The SPF record depends on it.</p></div><a class="button" href="/dashboard/sending">Connect</a></div>{{end}}
+<div id="records" aria-live="polite" data-poll="/dashboard/domains/{{$dom.ID}}/records">{{template "records" .}}</div>
+<noscript><p><a class="button" href="?check">Check now</a></p></noscript>
+{{if $d.SES}}<div class="panel bar"><div><h2>Add this domain to Amazon SES</h2><p>Create an identity for {{$dom.Name}}, then add the three records SES gives you.</p></div><a class="button" href="https://{{$d.Region}}.console.aws.amazon.com/ses/home?region={{$d.Region}}#/identities" target="_blank" rel="noreferrer">Open SES{{template "icon" "external"}}</a></div>{{else if $d.Service}}<div class="panel bar"><div><h2>Add this domain to {{$d.Service}}</h2><p>Then add the records it gives you.</p></div></div>{{end}}
+{{if not $d.Agents}}<form method="post" action="/dashboard/domains/{{$dom.ID}}/delete" data-confirm="Remove {{$dom.Name}}?"><button class="red">Remove domain</button></form>{{end}}
+{{end}}
+
+{{define "records"}}{{$d := .D}}
+<p class="lead">{{if not $d.Checked}}Checking…
+{{else if not $d.Missing}}All records found.
+{{else}}{{if $d.Domain.VerifiedAt}}{{count $d.Missing "record"}} missing or different.{{else}}Add these to {{or $d.Zone "your domain"}}{{if $d.ProviderLink}} in <a href="{{$d.ProviderLink}}" target="_blank" rel="noreferrer">{{$d.Provider}}{{template "icon" "external"}}</a>{{else if $d.Provider}} in {{$d.Provider}}{{end}}. Checked every few seconds.{{end}}{{end}}</p>
+<div class="records">
+{{range $d.Records}}<section class="{{.State}}">
+  <header><span class="type">{{.Type}}</span><p>{{first .Why}}{{if not .Required}}<span class="aside">recommended</span>{{end}}</p>
+  <span class="state">{{if eq .State "found"}}Found{{else if eq .State "missing"}}Not found{{else}}Checking{{end}}</span></header>
+  <dl>
+    <div><dt>Name</dt><dd><code>{{.Host}}{{if .Zone}}<span>.{{.Zone}}</span>{{end}}</code>{{template "copy" .Host}}</dd></div>
+    <div><dt>{{if eq .Type "MX"}}Mail server{{else}}Value{{end}}</dt><dd><code class="value">{{.Value}}</code>{{template "copy" .Value}}</dd></div>
+    {{if .Priority}}<div><dt>Priority</dt><dd><code>{{.Priority}}</code>{{template "copy" .Priority}}</dd></div>{{end}}
+  </dl>
+</section>{{end}}
+</div>
+{{if and $d.Checked (not $d.Localhost)}}<p class="lead">{{if $d.Addresses}}{{$.Host}} points to {{join $d.Addresses ", "}}. Make sure that's this server.{{else}}<span class="wait">{{$.Host}} has no IP address. Add an A record for this server.</span>{{end}}</p>{{end}}
+{{end}}

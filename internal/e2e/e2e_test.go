@@ -26,9 +26,11 @@ import (
 
 	"github.com/dandan002/mailsend/internal/api"
 	"github.com/dandan002/mailsend/internal/config"
+	"github.com/dandan002/mailsend/internal/dashboard"
 	"github.com/dandan002/mailsend/internal/inbound"
 	"github.com/dandan002/mailsend/internal/message"
 	"github.com/dandan002/mailsend/internal/outbound"
+	"github.com/dandan002/mailsend/internal/relay"
 	"github.com/dandan002/mailsend/internal/secret"
 	"github.com/dandan002/mailsend/internal/store"
 	"github.com/dandan002/mailsend/internal/webhook"
@@ -50,6 +52,16 @@ func (d *fakeDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
 	}
 	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
+func (d *fakeDNS) LookupMXHosts(_ context.Context, name string) ([]string, error) {
+	v, err := d.LookupTXT(context.Background(), "mx:"+name)
+	return v, err
+}
+func (d *fakeDNS) LookupHost(context.Context, string) ([]string, error) {
+	return []string{"203.0.113.9"}, nil
+}
+func (d *fakeDNS) Zone(context.Context, string) (string, []string) {
+	return "example", []string{"ada.ns.cloudflare.com."}
+}
 func (d *fakeDNS) LookupMX(context.Context, string) ([]*net.MX, error)        { return nil, nil }
 func (d *fakeDNS) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) { return nil, nil }
 func (d *fakeDNS) LookupAddr(context.Context, string) ([]string, error)       { return nil, nil }
@@ -62,22 +74,24 @@ type sentMail struct {
 }
 
 // relay answers like SES, and refuses or defers recipients told to.
-type relay struct {
+type fakeRelay struct {
 	mu     sync.Mutex
 	sent   []sentMail
 	answer map[string]int
 }
 
-func (r *relay) NewSession(*smtp.Conn) (smtp.Session, error) { return &relaySession{relay: r}, nil }
-func (r *relay) set(to string, code int)                     { r.mu.Lock(); r.answer[to] = code; r.mu.Unlock() }
-func (r *relay) all() []sentMail {
+func (r *fakeRelay) NewSession(*smtp.Conn) (smtp.Session, error) {
+	return &relaySession{fakeRelay: r}, nil
+}
+func (r *fakeRelay) set(to string, code int) { r.mu.Lock(); r.answer[to] = code; r.mu.Unlock() }
+func (r *fakeRelay) all() []sentMail {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]sentMail{}, r.sent...)
 }
 
 type relaySession struct {
-	*relay
+	*fakeRelay
 	m sentMail
 }
 
@@ -105,15 +119,17 @@ func (s *relaySession) Data(r io.Reader) error {
 // --- the server under test
 
 type env struct {
-	t      *testing.T
-	store  *store.Store
-	pool   *pgxpool.Pool
-	dns    *fakeDNS
-	relay  *relay
-	url    string
-	smtp   string
-	domain store.Domain
-	join   string
+	t         *testing.T
+	store     *store.Store
+	pool      *pgxpool.Pool
+	dns       *fakeDNS
+	relay     *fakeRelay
+	url       string
+	relayPort int
+	sending   *relay.Source
+	smtp      string
+	domain    store.Domain
+	join      string
 	// The outside world's domain, x.example, and its signing key.
 	theirKey []byte
 }
@@ -168,7 +184,7 @@ func start(t *testing.T, change func(*config.Config)) *env {
 	box, err := secret.LoadBox("", t.TempDir())
 	must(t, err)
 
-	e := &env{t: t, store: st, pool: pool, dns: &fakeDNS{txt: map[string]string{}}, relay: &relay{answer: map[string]int{}}}
+	e := &env{t: t, store: st, pool: pool, dns: &fakeDNS{txt: map[string]string{}}, relay: &fakeRelay{answer: map[string]int{}}}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	relayL := listen(t)
 	relayS := smtp.NewServer(e.relay)
@@ -180,15 +196,25 @@ func start(t *testing.T, change func(*config.Config)) *env {
 	if change != nil {
 		change(&cfg)
 	}
-	sendCfg := cfg
-	sendCfg.Relay.Host, sendCfg.Relay.Port = "127.0.0.1", relayL.Addr().(*net.TCPAddr).Port
-	sender := outbound.New(sendCfg, st, log)
-	a := api.New(cfg, st, box, sender.Wake, log)
+	e.relayPort = relayL.Addr().(*net.TCPAddr).Port
+	sending, err := relay.New(ctx, cfg.Relay, st, box)
+	must(t, err)
+	e.sending = sending
+	sender := outbound.New(cfg.Hostname, func() config.Relay {
+		r := sending.Get()
+		if r.IsSES() {
+			r.Host, r.Port = "127.0.0.1", e.relayPort
+		}
+		return r
+	}, st, log)
+	a := api.New(cfg, sending.Get, st, box, sender.Wake, log)
 	in, err := inbound.New(cfg, st, e.dns, log)
 	must(t, err)
 	inL := listen(t)
 	go in.Serve(inL)
-	web := httptest.NewServer(a.Handler())
+	org, err := st.Org(ctx, "default")
+	must(t, err)
+	web := httptest.NewServer(dashboard.New(cfg, org, sending, st, box, a, e.dns, sender.Wake, log).Handler(a.Handler()))
 	e.url, e.smtp = web.URL, inL.Addr().String()
 	var wg sync.WaitGroup
 	hooks := webhook.New(cfg, st, box, log)
@@ -203,8 +229,6 @@ func start(t *testing.T, change func(*config.Config)) *env {
 		relayS.Close()
 	})
 
-	org, err := st.Org(ctx, "default")
-	must(t, err)
 	private, public, err := message.NewDKIMKey()
 	must(t, err)
 	must(t, st.AddDomain(ctx, store.Domain{OrgID: org, Name: "a.example", VerifyToken: "v", DKIMSelector: "mailsend", DKIMKeySealed: box.Seal(private, "dkim:a.example"), DKIMPublic: public}))

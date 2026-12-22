@@ -31,6 +31,8 @@ type Config struct {
 	SendsPerThreadHour int
 	// AllowPrivateWebhooks lets webhooks use http and addresses on private networks, for apps running beside mailsend.
 	AllowPrivateWebhooks bool
+	// Dashboard is whether to serve the web pages for whoever runs the server.
+	Dashboard bool
 }
 
 // Relay is the SMTP service outgoing mail goes through.
@@ -66,9 +68,13 @@ func (r Relay) SPFRecord() string {
 		return r.SPF
 	case r.IsSES():
 		return "v=spf1 include:amazonses.com ~all"
-	default:
-		return "v=spf1 mx ~all"
 	}
+	for host, include := range map[string]string{"smtp.resend.com": "amazonses.com", "smtp.postmarkapp.com": "spf.mtasv.net", "smtp.sendgrid.net": "sendgrid.net", "smtp.mailgun.org": "mailgun.org", "smtp.eu.mailgun.org": "mailgun.org"} {
+		if r.Host == host {
+			return "v=spf1 include:" + include + " ~all"
+		}
+	}
+	return "v=spf1 mx ~all"
 }
 
 func FromEnv() (Config, error) {
@@ -93,11 +99,19 @@ func FromEnv() (Config, error) {
 		return c, fmt.Errorf("MAILSEND_DATABASE_URL is not set")
 	}
 	c.BaseURL = strings.TrimRight(env("MAILSEND_BASE_URL", "https://"+c.Hostname), "/")
-	allow, err := strconv.ParseBool(env("MAILSEND_ALLOW_PRIVATE_WEBHOOKS", "false"))
-	if err != nil {
-		return c, fmt.Errorf("MAILSEND_ALLOW_PRIVATE_WEBHOOKS must be true or false")
+	for _, b := range []struct {
+		name, def string
+		to        *bool
+	}{
+		{"MAILSEND_ALLOW_PRIVATE_WEBHOOKS", "false", &c.AllowPrivateWebhooks},
+		{"MAILSEND_DASHBOARD", "true", &c.Dashboard},
+	} {
+		v, err := strconv.ParseBool(env(b.name, b.def))
+		if err != nil {
+			return c, fmt.Errorf("%s must be true or false", b.name)
+		}
+		*b.to = v
 	}
-	c.AllowPrivateWebhooks = allow
 	switch c.Relay.TLS {
 	case "starttls", "tls", "none":
 	default:

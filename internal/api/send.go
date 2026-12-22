@@ -122,10 +122,10 @@ func (a *API) answer(ctx context.Context, ag store.Agent, id string, all bool, d
 
 // sentAs is the Message-ID SES gave an email it sent, in place of its own.
 func (a *API) sentAs(m store.Message) string {
-	if m.Direction != "out" || m.ProviderID == nil || !a.cfg.Relay.IsSES() {
+	if m.Direction != "out" || m.ProviderID == nil || !a.relay().IsSES() {
 		return ""
 	}
-	return "<" + *m.ProviderID + "@" + a.cfg.Relay.SESDomain() + ">"
+	return "<" + *m.ProviderID + "@" + a.relay().SESDomain() + ">"
 }
 
 // replyTo is who a reply goes to: the sender, or with all, everyone else on it too, never the agent itself.
@@ -159,6 +159,11 @@ func replyTo(m store.Message, self string, all bool) (to, cc []string) {
 	return to, cc
 }
 
+// Send sends a plain email from an agent on behalf of whoever runs the server.
+func (a *API) Send(ctx context.Context, ag store.Agent, to, subject, text string) (store.Message, error) {
+	return a.queue(ctx, ag, draft{to: []string{to}, subject: subject, content: content{Text: text}})
+}
+
 type draft struct {
 	to, cc, bcc []string
 	subject     string
@@ -170,8 +175,8 @@ type draft struct {
 
 func (a *API) queue(ctx context.Context, ag store.Agent, d draft) (store.Message, error) {
 	var none store.Message
-	if !a.cfg.Relay.Enabled() {
-		return none, problem{http.StatusServiceUnavailable, "sending_off", "This server has no relay set up, so it can only receive. Ask whoever runs it to set MAILSEND_RELAY_HOST."}
+	if !a.relay().Enabled() {
+		return none, problem{http.StatusServiceUnavailable, "sending_off", "This server has no relay set up, so it can only receive. Ask whoever runs it to set one up."}
 	}
 	total := 0
 	for _, l := range []*[]string{&d.to, &d.cc, &d.bcc} {

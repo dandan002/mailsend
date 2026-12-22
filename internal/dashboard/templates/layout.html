@@ -1,0 +1,50 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · mailsend</title>
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<link rel="icon" href="{{static "icon.svg"}}" type="image/svg+xml">
+<link rel="preload" href="{{static "sans.woff2"}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{static "app.css"}}">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="For agents">
+<script src="{{static "app.js"}}" defer></script>
+</head>
+<body{{if not .SignedIn}} class="outside"{{end}}>
+<div class="strip" aria-hidden="true"></div>
+{{- if .SignedIn}}
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+  <header class="side">
+    <a class="brand" href="/dashboard">{{template "mark"}}mailsend</a>
+    <nav aria-label="Dashboard">
+      {{template "nav" dict "At" .Nav "ID" "overview" "Name" "Overview" "To" "/dashboard"}}
+      {{template "nav" dict "At" .Nav "ID" "emails" "Name" "Emails" "To" "/dashboard/emails"}}
+      {{template "nav" dict "At" .Nav "ID" "agents" "Name" "Agents" "To" "/dashboard/agents"}}
+      {{template "nav" dict "At" .Nav "ID" "webhooks" "Name" "Webhooks" "To" "/dashboard/webhooks"}}
+      <span class="gap" aria-hidden="true"></span>
+      {{template "nav" dict "At" .Nav "ID" "domains" "Name" "Domains" "To" "/dashboard/domains"}}
+      {{template "nav" dict "At" .Nav "ID" "sending" "Name" "Sending" "To" "/dashboard/sending"}}
+      {{template "nav" dict "At" .Nav "ID" "settings" "Name" "Settings" "To" "/dashboard/settings"}}
+    </nav>
+    <div class="foot">
+      <p class="host">{{.Host}}</p>
+      <form method="post" action="/dashboard/logout"><button class="quiet">{{template "icon" "logout"}}Sign out</button></form>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    {{- if .Note}}<p class="note" role="status">{{.Note}}</p>{{end}}
+    {{template "page" .}}
+  </main>
+</div>
+{{- else}}
+<main id="main" class="door">{{template "page" .}}</main>
+{{- end}}
+</body>
+</html>{{end}}
+
+{{define "nav"}}<a href="{{.To}}"{{if eq .At .ID}} aria-current="page"{{end}}>{{template "icon" .ID}}{{.Name}}</a>{{end}}
+
+{{define "records"}}{{end}}

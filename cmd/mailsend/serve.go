@@ -16,9 +16,11 @@ import (
 
 	"github.com/dandan002/mailsend/internal/api"
 	"github.com/dandan002/mailsend/internal/config"
+	"github.com/dandan002/mailsend/internal/dashboard"
 	"github.com/dandan002/mailsend/internal/dns"
 	"github.com/dandan002/mailsend/internal/inbound"
 	"github.com/dandan002/mailsend/internal/outbound"
+	"github.com/dandan002/mailsend/internal/relay"
 	"github.com/dandan002/mailsend/internal/secret"
 	"github.com/dandan002/mailsend/internal/store"
 	"github.com/dandan002/mailsend/internal/webhook"
@@ -27,20 +29,29 @@ import (
 // Each may hold a whole email in memory.
 const maxSMTPConnections = 100
 
-func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.Box) error {
+func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.Box, sending *relay.Source) error {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
-	sender := outbound.New(cfg, st, log)
+	sender := outbound.New(cfg.Hostname, sending.Get, st, log)
 	hooks := webhook.New(cfg, st, box, log)
-	a := api.New(cfg, st, box, sender.Wake, log)
+	a := api.New(cfg, sending.Get, st, box, sender.Wake, log)
 	in, err := inbound.New(cfg, st, net.DefaultResolver, log)
 	if err != nil {
 		return err
 	}
+	org, err := st.Org(ctx, "default")
+	if err != nil {
+		return err
+	}
+	resolver := &dns.Net{}
+	handler := a.Handler()
+	if cfg.Dashboard {
+		handler = dashboard.New(cfg, org, sending, st, box, a, resolver, sender.Wake, log).Handler(handler)
+	}
 	web := &http.Server{
-		Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, WriteTimeout: 10 * time.Minute, IdleTimeout: 2 * time.Minute,
+		Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute, WriteTimeout: 10 * time.Minute, IdleTimeout: 2 * time.Minute,
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 	webListener, err := net.Listen("tcp", cfg.HTTPAddr)
@@ -55,11 +66,11 @@ func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.
 	var wg sync.WaitGroup
 	wg.Go(func() { a.Run(ctx, hooks.Wake) })
 	wg.Go(func() { hooks.Run(ctx) })
-	wg.Go(func() { verifyDomains(ctx, cfg, st, log) })
-	if cfg.Relay.Enabled() {
-		wg.Go(func() { sender.Run(ctx) })
-	} else {
-		log.Warn("MAILSEND_RELAY_HOST isn't set, so agents can receive mail but not send it")
+	wg.Go(func() { verifyDomains(ctx, cfg, sending, resolver, st, log) })
+	wg.Go(func() { sending.Run(ctx, log) })
+	wg.Go(func() { sender.Run(ctx) })
+	if !sending.Get().Enabled() {
+		log.Warn("no sending service is set up, so agents can receive mail but not send it")
 	}
 	failed := make(chan error, 2)
 	go func() {
@@ -90,14 +101,14 @@ func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.
 }
 
 // verifyDomains keeps looking for the DNS records of domains that aren't verified yet.
-func verifyDomains(ctx context.Context, cfg config.Config, st *store.Store, log *slog.Logger) {
+func verifyDomains(ctx context.Context, cfg config.Config, sending *relay.Source, resolver *dns.Net, st *store.Store, log *slog.Logger) {
 	for {
 		ds, err := st.UnverifiedDomains(ctx)
 		if err != nil && ctx.Err() == nil {
 			log.Error("reading unverified domains", "err", err)
 		}
 		for _, d := range ds {
-			if _, ok := dns.CheckAll(ctx, &dns.Net{}, d, cfg); !ok {
+			if _, ok := dns.CheckAll(ctx, resolver, d, cfg.Hostname, sending.Get()); !ok {
 				continue
 			}
 			if err := st.MarkVerified(ctx, d.ID); err != nil {
