@@ -1,0 +1,45 @@
+services:
+  mailsend:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file:
+      - { path: .env, required: false }
+    environment:
+      MAILSEND_DATABASE_URL: postgres://mailsend:${POSTGRES_PASSWORD:-mailsend}@db:5432/mailsend?sslmode=disable
+    ports:
+      - "${MAILSEND_SMTP_PORT:-25}:2525"
+      # The API, for this machine only. Start with --profile https to serve it to the internet.
+      - "127.0.0.1:${MAILSEND_HTTP_PORT:-8080}:8080"
+    volumes:
+      - data:/data
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mailsend
+      # The database can only be reached from inside this compose network.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailsend}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U mailsend
+      interval: 2s
+      retries: 30
+
+  # Gets a certificate for MAILSEND_HOSTNAME and serves the API over HTTPS.
+  https:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${MAILSEND_HOSTNAME:-localhost} --to mailsend:8080
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+
+volumes:
+  data:
+  db:
+  caddy:
