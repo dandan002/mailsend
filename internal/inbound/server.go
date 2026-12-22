@@ -41,7 +41,7 @@ func New(cfg config.Config, st *store.Store, resolver spf.DNSResolver, log *slog
 	if err != nil {
 		return nil, err
 	}
-	s := smtp.NewServer(&backend{cfg, st, resolver, log})
+	s := smtp.NewServer(&backend{cfg, st, ownKeys{resolver, st}, log})
 	s.Addr = cfg.SMTPAddr
 	s.Domain = cfg.Hostname
 	s.MaxMessageBytes = cfg.MaxMessageBytes

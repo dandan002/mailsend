@@ -16,6 +16,22 @@ import (
 	"github.com/dandan002/mailsend/internal/store"
 )
 
+// ownKeys answers for the signing keys of domains here from the database, so agents on this server can verify each
+// other's mail whatever DNS says, or without any.
+type ownKeys struct {
+	spf.DNSResolver
+	store *store.Store
+}
+
+func (o ownKeys) LookupTXT(ctx context.Context, name string) ([]string, error) {
+	if selector, domain, ok := strings.Cut(strings.TrimSuffix(name, "."), "._domainkey."); ok {
+		if key, err := o.store.DKIMPublic(ctx, selector, domain); err == nil {
+			return []string{"v=DKIM1; k=rsa; p=" + key}, nil
+		}
+	}
+	return o.DNSResolver.LookupTXT(ctx, name)
+}
+
 type verdict struct {
 	store.Auth
 	// refuse is set when the From domain asks for mail like this to be turned away; unsure when DNS trouble means it

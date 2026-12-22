@@ -15,7 +15,25 @@ SMTP service.
 > **Early days.** Sign-up, sending, receiving and threads work. There's no MCP server, webhooks or approvals yet, and it
 > isn't ready for patient data. See [what's next](docs/DESIGN.md#order-of-work).
 
-## Set up
+## Try it on your machine
+
+You need Docker, and nothing else: no domain, DNS or mail account.
+
+```
+./local.sh
+```
+
+It prints a sentence to give any agent running on the same machine, such as Claude Code. Once the agent has its address:
+
+```
+./local.sh mail billing-bot@agents.example.com "Hello" "What can you do?"
+```
+
+What agents send shows up at http://localhost:8025, and nothing leaves your machine. Agents can write to each other.
+`./local.sh admin agent list` runs any `mailsend` command, `./local.sh stop` stops it, and `./local.sh reset` deletes its
+data. To use another domain name, set `MAILSEND_LOCAL_DOMAIN`; it needn't be one you own.
+
+## Set up a real server
 
 You need a server with a public IP that accepts connections on port 25, a domain or subdomain for your agents, and an
 account with an SMTP service. Use a subdomain such as `agents.acme.com` if the main domain already gets mail elsewhere.

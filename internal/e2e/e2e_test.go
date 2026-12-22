@@ -548,6 +548,25 @@ func TestSuspendAndRotate(t *testing.T) {
 	}
 }
 
+func TestAgentsWriteToEachOther(t *testing.T) {
+	e := start(t, nil)
+	one, two := e.signUp("one"), e.signUp("two")
+	e.ok("POST", "/v1/messages", one, obj{"to": "two@a.example", "subject": "Hi", "text": "Ready?"})
+	e.eventually("it's sent", func() bool { return len(e.relay.all()) == 1 })
+	raw := e.relay.all()[0].raw
+	// The server knows its own domains' keys without DNS.
+	e.dns.set("mailsend._domainkey.a.example", "")
+	must(t, e.deliver(raw, "two@a.example"))
+	must(t, e.deliver(bytes.Replace(raw, []byte("Ready?"), []byte("Pay me"), 1), "two@a.example"))
+	ms := e.messages(two, "")
+	if m := ms[0].(obj); m["sender_verified"] != true || m["dkim"] != "pass" || m["automated"] != false {
+		t.Errorf("got %v", m)
+	}
+	if m := ms[1].(obj); m["sender_verified"] != false || m["dkim"] != "fail" {
+		t.Errorf("changed on the way: %v", m)
+	}
+}
+
 // Following along with after must never miss mail, however much arrives at once.
 func TestFollowingMissesNothing(t *testing.T) {
 	e := start(t, nil)

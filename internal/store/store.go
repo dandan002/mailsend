@@ -156,6 +156,15 @@ func (s *Store) UnverifiedDomains(ctx context.Context) ([]Domain, error) {
 	return many[Domain](ctx, s, `select `+domainCols+` from domains where verified_at is null and created_at > now() - interval '30 days' order by created_at limit 200`)
 }
 
+// DKIMPublic is the public signing key of a verified domain here.
+func (s *Store) DKIMPublic(ctx context.Context, selector, domain string) (key string, err error) {
+	err = s.pool.QueryRow(ctx, `select dkim_public from domains where name = $1 and dkim_selector = $2 and verified_at is not null`, strings.ToLower(domain), selector).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return key, err
+}
+
 func (s *Store) MarkVerified(ctx context.Context, domainID string) error {
 	_, err := s.pool.Exec(ctx, `update domains set verified_at = coalesce(verified_at, now()) where id = $1`, domainID)
 	if isUnique(err) {
