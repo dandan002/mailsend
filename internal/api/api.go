@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ func (a *API) Run(ctx context.Context) {
 func (a *API) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", a.health)
+	m.Handle("/mcp", a.mcp())
 	m.HandleFunc("GET /{$}", a.instructions)
 	m.HandleFunc("GET /llms.txt", a.instructions)
 	m.Handle("POST /v1/agents", handler(a, a.signUp))
@@ -72,6 +74,8 @@ type problem struct {
 }
 
 func (p problem) Error() string { return p.message }
+
+var badKey = problem{http.StatusUnauthorized, "bad_key", "That key isn't valid, or its agent has been suspended."}
 
 func bad(format string, args ...any) error {
 	return problem{http.StatusBadRequest, "invalid_request", fmt.Sprintf(format, args...)}
@@ -140,7 +144,7 @@ func (a *API) agent(fn func(http.ResponseWriter, *http.Request, store.Agent) (an
 		}
 		ag, err := a.store.AgentByKey(r.Context(), secret.Hash(strings.TrimSpace(key)))
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, problem{http.StatusUnauthorized, "bad_key", "That key isn't valid, or its agent has been suspended."}
+			return nil, badKey
 		}
 		if err != nil {
 			return nil, err
@@ -183,36 +187,48 @@ func CheckName(name string) error {
 	return nil
 }
 
+type signUp struct {
+	Name        string `json:"name"`
+	JoinToken   string `json:"join_token"`
+	DisplayName string `json:"display_name"`
+	Description string `json:"description"`
+}
+
 func (a *API) signUp(w http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct {
-		Name        string `json:"name"`
-		JoinToken   string `json:"join_token"`
-		DisplayName string `json:"display_name"`
-		Description string `json:"description"`
-	}
+	var in signUp
 	if err := readJSON(w, r, 64<<10, &in); err != nil {
 		return nil, err
 	}
-	in.Name = strings.ToLower(strings.TrimSpace(in.Name))
-	if err := CheckName(in.Name); err != nil {
-		return nil, err
-	}
-	if store.Reserved(in.Name) {
-		return nil, problem{http.StatusConflict, "name_reserved", "That name is reserved. Pick a different one."}
-	}
-	if len(in.DisplayName) > 100 || len(in.Description) > 1000 {
-		return nil, bad("display_name can be up to 100 characters and description up to 1000.")
-	}
-	if !plain(in.DisplayName) || strings.Contains(in.Description, "\x00") {
-		return nil, bad("display_name and description can't have control characters.")
-	}
-	key := secret.NewToken(secret.AgentKeyPrefix)
-	ag, err := a.store.SignUp(r.Context(), secret.Hash(in.JoinToken), store.NewAgent{LocalPart: in.Name, DisplayName: in.DisplayName, Description: in.Description, KeyHash: secret.Hash(key)})
+	ag, key, err := a.register(r.Context(), in)
 	if err != nil {
 		return nil, err
 	}
-	a.log.Info("an agent signed up", "agent", ag.ID)
 	return map[string]any{"id": ag.ID, "address": ag.Address, "key": key, "note": "Save the key now: it isn't shown again."}, nil
+}
+
+// register makes an agent, and returns its key.
+func (a *API) register(ctx context.Context, in signUp) (store.Agent, string, error) {
+	var none store.Agent
+	in.Name = strings.ToLower(strings.TrimSpace(in.Name))
+	if err := CheckName(in.Name); err != nil {
+		return none, "", err
+	}
+	if store.Reserved(in.Name) {
+		return none, "", problem{http.StatusConflict, "name_reserved", "That name is reserved. Pick a different one."}
+	}
+	if len(in.DisplayName) > 100 || len(in.Description) > 1000 {
+		return none, "", bad("display_name can be up to 100 characters and description up to 1000.")
+	}
+	if !plain(in.DisplayName) || strings.Contains(in.Description, "\x00") {
+		return none, "", bad("display_name and description can't have control characters.")
+	}
+	key := secret.NewToken(secret.AgentKeyPrefix)
+	ag, err := a.store.SignUp(ctx, secret.Hash(in.JoinToken), store.NewAgent{LocalPart: in.Name, DisplayName: in.DisplayName, Description: in.Description, KeyHash: secret.Hash(key)})
+	if err != nil {
+		return none, "", err
+	}
+	a.log.Info("an agent signed up", "agent", ag.ID)
+	return ag, key, nil
 }
 
 func (a *API) me(_ http.ResponseWriter, _ *http.Request, ag store.Agent) (any, error) {
@@ -246,24 +262,28 @@ func (a *API) listMessages(_ http.ResponseWriter, r *http.Request, ag store.Agen
 		f.Direction = ""
 	}
 
+	ms, err := a.await(r.Context(), ag, f, wait)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"messages": ms, "next_after": f.After}
+	if len(ms) > 0 && !f.Desc {
+		out["next_after"] = ms[len(ms)-1].Seq
+	}
+	return out, nil
+}
+
+// await lists messages, waiting up to wait for there to be any.
+func (a *API) await(ctx context.Context, ag store.Agent, f store.Filter, wait time.Duration) ([]store.Message, error) {
 	// Listening starts before looking, so mail that lands in between isn't missed.
 	ch, stop := a.hub.subscribe(ag.ID)
 	defer stop()
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	for {
-		ms, err := a.store.Messages(r.Context(), ag.ID, f)
-		if err != nil {
-			return nil, err
-		}
-		if len(ms) > 0 || wait == 0 {
-			out := map[string]any{"messages": ms}
-			if len(ms) > 0 && !f.Desc {
-				out["next_after"] = ms[len(ms)-1].Seq
-			} else {
-				out["next_after"] = f.After
-			}
-			return out, nil
+		ms, err := a.store.Messages(ctx, ag.ID, f)
+		if err != nil || len(ms) > 0 || wait == 0 {
+			return ms, err
 		}
 		select {
 		case <-ch:
@@ -272,8 +292,8 @@ func (a *API) listMessages(_ http.ResponseWriter, r *http.Request, ag store.Agen
 			wait = 0
 		case <-a.stopping:
 			wait = 0
-		case <-r.Context().Done():
-			return nil, r.Context().Err()
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
 }
@@ -301,21 +321,24 @@ func (a *API) raw(w http.ResponseWriter, r *http.Request, ag store.Agent) (any, 
 }
 
 func (a *API) attachment(w http.ResponseWriter, r *http.Request, ag store.Agent) (any, error) {
-	id := r.PathValue("id")
-	idx, err := a.store.AttachmentIndex(r.Context(), ag.ID, id, r.PathValue("attachment"))
-	if err != nil {
-		return nil, err
-	}
-	raw, err := a.store.Raw(r.Context(), ag.ID, id)
-	if err != nil {
-		return nil, err
-	}
-	at, err := message.AttachmentAt(raw, idx)
+	at, err := a.readAttachment(r.Context(), ag, r.PathValue("id"), r.PathValue("attachment"))
 	if err != nil {
 		return nil, err
 	}
 	download(w, at.Filename, at.ContentType, at.Data)
 	return nil, nil
+}
+
+func (a *API) readAttachment(ctx context.Context, ag store.Agent, messageID, id string) (message.Attachment, error) {
+	idx, err := a.store.AttachmentIndex(ctx, ag.ID, messageID, id)
+	if err != nil {
+		return message.Attachment{}, err
+	}
+	raw, err := a.store.Raw(ctx, ag.ID, messageID)
+	if err != nil {
+		return message.Attachment{}, err
+	}
+	return message.AttachmentAt(raw, idx)
 }
 
 func download(w http.ResponseWriter, name, contentType string, data []byte) {
@@ -349,19 +372,19 @@ func (a *API) listThreads(_ http.ResponseWriter, r *http.Request, ag store.Agent
 }
 
 func (a *API) getThread(_ http.ResponseWriter, r *http.Request, ag store.Agent) (any, error) {
-	t, err := a.store.Thread(r.Context(), ag.ID, r.PathValue("id"))
+	t, ms, err := a.conversation(r.Context(), ag, r.PathValue("id"))
+	return map[string]any{"thread": t, "messages": ms}, err
+}
+
+// conversation is a thread and its latest hundred messages, in the order they came.
+func (a *API) conversation(ctx context.Context, ag store.Agent, id string) (store.Thread, []store.Message, error) {
+	t, err := a.store.Thread(ctx, ag.ID, id)
 	if err != nil {
-		return nil, err
+		return t, nil, err
 	}
-	// The latest hundred, in the order they came.
-	ms, err := a.store.Messages(r.Context(), ag.ID, store.Filter{ThreadID: t.ID, Desc: true, Limit: 100})
-	if err != nil {
-		return nil, err
-	}
-	for i, j := 0, len(ms)-1; i < j; i, j = i+1, j-1 {
-		ms[i], ms[j] = ms[j], ms[i]
-	}
-	return map[string]any{"thread": t, "messages": ms}, nil
+	ms, err := a.store.Messages(ctx, ag.ID, store.Filter{ThreadID: t.ID, Desc: true, Limit: 100})
+	slices.Reverse(ms)
+	return t, ms, err
 }
 
 func result[T any](v T, err error) (any, error) { return v, err }

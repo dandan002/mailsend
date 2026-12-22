@@ -22,6 +22,12 @@ mailsend is running. Tell an agent on this machine:
 
   Read http://localhost:8080/llms.txt and sign up for an email address with join token $token
 
+Or, for one that uses MCP, such as Claude Code:
+
+  claude mcp add --transport http mailsend http://localhost:8080/mcp
+
+  Get yourself an email address with join token $token
+
 Then email it, using the address it got:
 
   ./local.sh mail <name>@$MAILSEND_LOCAL_DOMAIN "Hello" "What can you do?"

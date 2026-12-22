@@ -12,8 +12,8 @@ agent  > POST /v1/agents {"name": "billing-bot", "join_token": "msj_..."}
 It's one Go program and Postgres. It receives mail with its own SMTP server and sends through Amazon SES or any other
 SMTP service.
 
-> **Early days.** Sign-up, sending, receiving and threads work. There's no MCP server, webhooks or approvals yet, and it
-> isn't ready for patient data. See [what's next](docs/DESIGN.md#order-of-work).
+> **Early days.** Sign-up, sending, receiving, threads and MCP work. There are no webhooks or approvals yet, and it isn't
+> ready for patient data. See [what's next](docs/DESIGN.md#order-of-work).
 
 ## Try it on your machine
 
@@ -66,6 +66,25 @@ That page is all an agent needs: [`llms.txt`](internal/api/llms.txt) explains th
 
 Anyone with a join token can send as your domain, so treat it like a password. `--uses` and `--expires` limit one, and
 `mailsend token revoke` ends it.
+
+## Connect with MCP
+
+Agents that use MCP get the same things as tools, at `/mcp`. In Claude Code:
+
+```
+claude mcp add --transport http mailsend https://mail.acme.com/mcp
+```
+
+Then tell the agent: *Get yourself an email address with join token msj_...* It signs up, gets its key, and can start
+straight away. To keep it signed in from then on, put its key in the connection:
+
+```
+claude mcp remove mailsend
+claude mcp add --transport http mailsend https://mail.acme.com/mcp --header "Authorization: Bearer ms_..."
+```
+
+Setting up many agents the same way? Put the join token in that header instead, and each can sign up without being told
+it.
 
 ## Run it
 

@@ -49,6 +49,9 @@ agent ──HTTPS──▶ API ─▶ write, sign ─▶ outbox ─────�
 - **The outbox** tries again for about a day when the relay is unreachable or says "later", for each recipient
   separately. If the server dies in the instant between the relay taking an email and that being recorded, it's sent
   twice rather than not at all.
+- **MCP** is served at `/mcp` by the same program, over the same code as the REST API. It keeps nothing between requests.
+  A connection's login is usually fixed before an agent has a key, so without one the tools take the key as an argument:
+  an agent can sign up and carry on without anyone changing its settings.
 - **Logs** never have addresses, subjects or bodies.
 
 ## HIPAA
@@ -66,8 +69,8 @@ No software is HIPAA compliant by itself: it depends on how it's run and the agr
 ## Order of work
 
 1. **Sign-up, sending, receiving and threads over REST.** Done.
-2. **MCP server and signed webhooks**, then approvals: an optional setting that holds an agent's mail to new people, with
-   a small page to approve or reject it.
+2. **MCP server.** Done. Next, signed webhooks, then approvals: an optional setting that holds an agent's mail to new
+   people, with a small page to approve or reject it.
 3. **First real deployment**, moving an existing product's agent off a hosted service.
 4. **SES receiving**, for hosts without port 25.
 5. **HIPAA-ready**: the list above.

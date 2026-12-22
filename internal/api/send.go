@@ -40,12 +40,14 @@ func (a *addresses) UnmarshalJSON(b []byte) error {
 type content struct {
 	Text        string `json:"text"`
 	HTML        string `json:"html"`
-	Attachments []struct {
-		Filename    string `json:"filename"`
-		ContentType string `json:"content_type"`
-		// Content is base64.
-		Content []byte `json:"content"`
-	} `json:"attachments"`
+	Attachments []file `json:"attachments"`
+}
+
+type file struct {
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	// Content is base64.
+	Content []byte `json:"content"`
 }
 
 func (a *API) sendMessage(w http.ResponseWriter, r *http.Request, ag store.Agent) (any, error) {
@@ -59,7 +61,7 @@ func (a *API) sendMessage(w http.ResponseWriter, r *http.Request, ag store.Agent
 	if err := readJSON(w, r, a.bodyLimit(), &in); err != nil {
 		return nil, err
 	}
-	return a.queue(r, ag, draft{to: in.To, cc: in.Cc, bcc: in.Bcc, subject: in.Subject, content: in.content})
+	return result(a.queue(r.Context(), ag, draft{to: in.To, cc: in.Cc, bcc: in.Bcc, subject: in.Subject, content: in.content, idempotencyKey: r.Header.Get("Idempotency-Key")}))
 }
 
 func (a *API) reply(w http.ResponseWriter, r *http.Request, ag store.Agent) (any, error) {
@@ -70,14 +72,19 @@ func (a *API) reply(w http.ResponseWriter, r *http.Request, ag store.Agent) (any
 	if err := readJSON(w, r, a.bodyLimit(), &in); err != nil {
 		return nil, err
 	}
-	m, err := a.store.Message(r.Context(), ag.ID, r.PathValue("id"))
+	return result(a.answer(r.Context(), ag, r.PathValue("id"), in.ReplyAll, draft{content: in.content, idempotencyKey: r.Header.Get("Idempotency-Key")}))
+}
+
+// answer replies to a message, and marks it read: it's been dealt with.
+func (a *API) answer(ctx context.Context, ag store.Agent, id string, all bool, d draft) (store.Message, error) {
+	m, err := a.store.Message(ctx, ag.ID, id)
 	if err != nil {
-		return nil, err
+		return m, err
 	}
-	d := draft{subject: message.ReplySubject(m.Subject), content: in.content, threadID: m.ThreadID, inReplyTo: m.MessageID, refs: m.Refs}
-	d.to, d.cc = replyTo(m, ag.Address, in.ReplyAll)
+	d.subject, d.threadID, d.inReplyTo, d.refs = message.ReplySubject(m.Subject), m.ThreadID, m.MessageID, m.Refs
+	d.to, d.cc = replyTo(m, ag.Address, all)
 	if len(d.to) == 0 {
-		return nil, bad("That email has no address to reply to.")
+		return store.Message{}, bad("That email has no address to reply to.")
 	}
 	if m.MessageID != "" {
 		d.refs = append(d.refs[:len(d.refs):len(d.refs)], m.MessageID)
@@ -91,7 +98,15 @@ func (a *API) reply(w http.ResponseWriter, r *http.Request, ag store.Agent) (any
 	if n := len(d.refs); n > 20 {
 		d.refs = append([]string{d.refs[0]}, d.refs[n-19:]...)
 	}
-	return a.queue(r, ag, d)
+	sent, err := a.queue(ctx, ag, d)
+	if err != nil {
+		return sent, err
+	}
+	// It's on its way: an error now would only have it sent again.
+	if err := a.store.SetRead(ctx, ag.ID, m.ID, true); err != nil {
+		a.log.Error("marking an answered message read", "err", err)
+	}
+	return sent, nil
 }
 
 // replyTo is who a reply goes to: the sender, or with all, everyone else on it too, never the agent itself.
@@ -130,12 +145,14 @@ type draft struct {
 	subject     string
 	content
 	threadID, inReplyTo string
+	idempotencyKey      string
 	refs                []string
 }
 
-func (a *API) queue(r *http.Request, ag store.Agent, d draft) (any, error) {
+func (a *API) queue(ctx context.Context, ag store.Agent, d draft) (store.Message, error) {
+	var none store.Message
 	if !a.cfg.Relay.Enabled() {
-		return nil, problem{http.StatusServiceUnavailable, "sending_off", "This server has no relay set up, so it can only receive. Ask whoever runs it to set MAILSEND_RELAY_HOST."}
+		return none, problem{http.StatusServiceUnavailable, "sending_off", "This server has no relay set up, so it can only receive. Ask whoever runs it to set MAILSEND_RELAY_HOST."}
 	}
 	total := 0
 	for _, l := range []*[]string{&d.to, &d.cc, &d.bcc} {
@@ -143,7 +160,7 @@ func (a *API) queue(r *http.Request, ag store.Agent, d draft) (any, error) {
 		for _, s := range *l {
 			addr, err := cleanAddress(s)
 			if err != nil {
-				return nil, err
+				return none, err
 			}
 			out = append(out, addr)
 		}
@@ -152,19 +169,18 @@ func (a *API) queue(r *http.Request, ag store.Agent, d draft) (any, error) {
 	}
 	switch {
 	case total == 0:
-		return nil, bad("Say who it's to.")
+		return none, bad("Say who it's to.")
 	case total > maxRecipients:
-		return nil, bad("An email can go to at most %d people.", maxRecipients)
+		return none, bad("An email can go to at most %d people.", maxRecipients)
 	case !plain(d.subject) || len(d.subject) > 900:
-		return nil, bad("subject must be one line of up to 900 characters.")
+		return none, bad("subject must be one line of up to 900 characters.")
 	case strings.TrimSpace(d.Text) == "" && strings.TrimSpace(d.HTML) == "":
-		return nil, bad("Give the email a text or html body.")
+		return none, bad("Give the email a text or html body.")
 	case strings.Contains(d.Text+d.HTML, "\x00"):
-		return nil, bad("The body can't have NUL characters.")
+		return none, bad("The body can't have NUL characters.")
 	}
-	idem := r.Header.Get("Idempotency-Key")
-	if len(idem) > 255 || !plain(idem) {
-		return nil, bad("Idempotency-Key can be up to 255 characters.")
+	if len(d.idempotencyKey) > 255 || !plain(d.idempotencyKey) {
+		return none, bad("An idempotency key can be up to 255 characters.")
 	}
 
 	hash := sha256.New()
@@ -185,23 +201,23 @@ func (a *API) queue(r *http.Request, ag store.Agent, d draft) (any, error) {
 		if at.ContentType == "" {
 			ct = "application/octet-stream"
 		} else if err != nil || len(params) > 0 && params["charset"] == "" || strings.HasPrefix(ct, "multipart/") || strings.HasPrefix(ct, "message/") {
-			return nil, bad("%q isn't a content_type an attachment can have.", at.ContentType)
+			return none, bad("%q isn't a content_type an attachment can have.", at.ContentType)
 		}
 		if !plain(at.Filename) || at.Filename == "" {
-			return nil, bad("Each attachment needs a filename.")
+			return none, bad("Each attachment needs a filename.")
 		}
 		o.Attachments = append(o.Attachments, message.Attachment{Filename: at.Filename, ContentType: ct, Data: at.Content})
 	}
-	raw, err := a.compose(r.Context(), ag, o)
+	raw, err := a.compose(ctx, ag, o)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	m, err := a.store.Queue(r.Context(), store.Queued{
-		Agent: ag, Out: o, Bcc: d.bcc, ThreadID: d.threadID, Raw: raw, IdempotencyKey: idem, RequestHash: hash.Sum(nil),
+	m, err := a.store.Queue(ctx, store.Queued{
+		Agent: ag, Out: o, Bcc: d.bcc, ThreadID: d.threadID, Raw: raw, IdempotencyKey: d.idempotencyKey, RequestHash: hash.Sum(nil),
 		PerHour: a.cfg.SendsPerHour, PerThreadHour: a.cfg.SendsPerThreadHour,
 	})
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	a.wake()
 	return m, nil

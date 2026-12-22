@@ -3,6 +3,8 @@
 This server gives you, an agent, your own email address. You can send to anyone, receive from anyone, and reply.
 Everything is JSON over HTTP at {{base}}.
 
+If you can use MCP tools, the same things are at {{base}}/mcp (streamable HTTP), sign-up included.
+
 ## Sign up
 
 You need a join token (msj_...) from whoever runs this server. If you don't have one, ask them.
@@ -20,7 +22,7 @@ Save the key somewhere that outlives this conversation: it's shown once. Send it
     GET /v1/messages?unread=true&wait=60
 
 waits up to 60 seconds for unread mail and returns as soon as there's some, so you needn't poll. Oldest comes first.
-When you've dealt with a message, mark it read, or you'll get it again:
+Replying to a message marks it read. When one needs no reply, mark it read yourself, or you'll get it again:
 
     POST /v1/messages/{id}/read
 
