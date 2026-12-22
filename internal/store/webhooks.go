@@ -157,15 +157,19 @@ func (s *Store) ClaimWebhook(ctx context.Context, busy []string) (WebhookJob, er
 		from taken t join webhooks w on w.id = t.webhook_id join agents a on a.id = w.agent_id join domains dm on dm.id = a.domain_id left join messages m on m.id = t.message_id`, list(busy))
 }
 
-// RecordDelivery saves how an attempt went: delivered when problem is empty, else due again after retryIn, or failed
-// when that's 0.
-func (s *Store) RecordDelivery(ctx context.Context, id string, status int, problem string, retryIn time.Duration) error {
+// RecordDelivery saves how a job went: delivered when problem is empty, else due again after retryIn, or failed when
+// that's 0. If this worker was slow, another may have had the event since, so a success always counts and a failure only
+// from the latest attempt. spec/Webhook.tla checks this.
+func (s *Store) RecordDelivery(ctx context.Context, job WebhookJob, status int, problem string, retryIn time.Duration) error {
+	if problem == "" {
+		_, err := s.pool.Exec(ctx, `update webhook_deliveries set status = 'delivered', delivered_at = now(), next_attempt_at = null, last_status = $2, last_error = null where id = $1 and status <> 'delivered'`, job.ID, status)
+		return err
+	}
 	_, err := s.pool.Exec(ctx, `update webhook_deliveries set
-		status = case when $3 = '' then 'delivered' when $4::float8 > 0 then 'pending' else 'failed' end,
-		delivered_at = case when $3 = '' then now() end,
-		next_attempt_at = case when $3 <> '' and $4 > 0 then now() + make_interval(secs => $4) end,
-		last_status = nullif($2, 0), last_error = nullif($3, '')
-		where id = $1 and status = 'pending'`, id, status, problem, retryIn.Seconds())
+		status = case when $4::float8 > 0 then 'pending' else 'failed' end,
+		next_attempt_at = case when $4 > 0 then now() + make_interval(secs => $4) end,
+		last_status = nullif($3, 0), last_error = $5
+		where id = $1 and status = 'pending' and attempts = $2`, job.ID, job.Attempts, status, retryIn.Seconds(), problem)
 	return err
 }
 

@@ -119,6 +119,9 @@ go test ./...
 The end-to-end tests run the whole server against Postgres, and are skipped unless `MAILSEND_TEST_DATABASE_URL` points at
 one, for a user that may create databases.
 
+[`spec/`](spec) has models of the parts where timing matters: the outbox, reading mail and webhooks. `spec/check.sh`
+tries every order things can happen in.
+
 ## Licence
 
 [AGPL-3.0](LICENSE). Run it, change it and build on it freely; if you offer a changed version to others over a network,

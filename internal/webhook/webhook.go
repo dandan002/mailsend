@@ -209,7 +209,7 @@ func (s *Sender) next(ctx context.Context) bool {
 	}
 	// Addresses can have secrets in them, so they're for the agent and not the log.
 	s.log.Info("delivered a webhook event", "webhook", job.WebhookID, "event", job.ID, "type", job.Type, "attempt", job.Attempts, "status", status, "ok", err == nil)
-	if err := s.store.RecordDelivery(ctx, job.ID, status, problem, retryIn); err != nil {
+	if err := s.store.RecordDelivery(ctx, job, status, problem, retryIn); err != nil {
 		s.log.Error("recording a webhook delivery", "event", job.ID, "err", err)
 	}
 	return true

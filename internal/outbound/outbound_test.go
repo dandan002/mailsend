@@ -55,20 +55,20 @@ func TestRelayTLSAndLogin(t *testing.T) {
 
 	roots := x509.NewCertPool()
 	roots.AddCert(web.Certificate())
-	try := func(pass string, roots *x509.CertPool) store.Outcome {
+	try := func(pass string, roots *x509.CertPool) (store.Outcome, []string) {
 		cfg := config.Config{Hostname: "mail.a.example", Relay: config.Relay{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "u", Pass: pass, TLS: "starttls"}}
 		s := New(cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		s.tls.RootCAs = roots
 		return s.send(context.Background(), store.Job{From: "a@a.example", Rcpts: []string{"b@x.example"}, Raw: []byte("Subject: x\r\n\r\nx\r\n")})
 	}
-	if o := try("p", roots); !o.Accepted {
+	if o, _ := try("p", roots); len(o.Accepted) != 1 {
 		t.Errorf("got %+v", o)
 	}
 	// A bad password or certificate is a setting to fix, so the email waits rather than failing.
-	if o := try("wrong", roots); o.Accepted || len(o.Retry) != 1 {
+	if o, retry := try("wrong", roots); len(o.Accepted) != 0 || len(retry) != 1 {
 		t.Errorf("wrong password: %+v", o)
 	}
-	if o := try("p", nil); o.Accepted || len(o.Retry) != 1 {
+	if o, retry := try("p", nil); len(o.Accepted) != 0 || len(retry) != 1 {
 		t.Errorf("untrusted certificate: %+v", o)
 	}
 }

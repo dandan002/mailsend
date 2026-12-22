@@ -60,7 +60,8 @@ address.
 
 Set an Idempotency-Key header to something unique to the email, and a retried request won't send it twice.
 
-The response has status "queued". GET /v1/messages/{id} later shows "sent", or "failed" with an error. "sent" means it
+The response has status "queued". GET /v1/messages/{id} later shows "sent", or "failed", with
+refused_recipients saying why. "sent" means it
 was handed on for delivery; if it bounces, the bounce arrives in the same conversation as a message with automated true.
 
 ## Webhooks

@@ -309,7 +309,7 @@ func (s *Store) Suspend(ctx context.Context, agentID string) error {
 		if err := found(tx.Exec(ctx, `update agents set suspended_at = coalesce(suspended_at, now()) where id = $1`, agentID)); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `update messages set status = 'failed', last_error = 'the agent was suspended', next_attempt_at = null where agent_id = $1 and status = 'queued'`, agentID)
+		_, err := tx.Exec(ctx, `update messages set status = case when sent_at is null then 'failed' else 'sent' end, last_error = 'the agent was suspended', next_attempt_at = null where agent_id = $1 and status = 'queued'`, agentID)
 		return err
 	})
 }
