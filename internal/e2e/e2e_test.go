@@ -570,6 +570,49 @@ func TestAgentsWriteToEachOther(t *testing.T) {
 	}
 }
 
+// An app that moves here from another mail service carries on the conversations it had there.
+func TestCarryingOnAConversation(t *testing.T) {
+	e := start(t, nil)
+	key := e.signUp("bot")
+	// Sent and answered before the move: this server has never seen <old@x.example>.
+	out := e.ok("POST", "/v1/messages", key, obj{"to": "ana@x.example", "cc": []string{"bo@x.example"}, "subject": "Re: Q3", "text": "Here", "in_reply_to": "<old@x.example>", "references": []string{"<first@x.example>", "<old@x.example>"}})
+	e.eventually("it's sent", func() bool { return len(e.relay.all()) == 1 })
+	sent := e.relay.all()[0]
+	if p := message.Parse(sent.raw, "x"); p.InReplyTo[0] != "<old@x.example>" || len(p.References) != 2 || p.Subject != "Re: Q3" {
+		t.Errorf("sent %+v", p)
+	}
+	// Once sent, it goes by the id its recipients have.
+	e.eventually("it has SES's id", func() bool {
+		return e.ok("GET", "/v1/messages/"+out["id"].(string), key, nil)["message_id"] == "<"+sent.id+"@us-west-2.amazonses.com>"
+	})
+	// Someone else on it answers the old email, not ours: still the same conversation.
+	must(t, e.deliver(e.mail("To: Bot <bot@a.example>, =?utf-8?q?Bo_Mart=C3=ADn?= <Bo@x.example>\nSubject: Re: Q3\nMessage-ID: <2@x.example>\nIn-Reply-To: <old@x.example>\nX-Thing: a\nX-Thing: b", "Thanks"), "bot@a.example"))
+	in := e.messages(key, "")[0].(obj)
+	if in["thread_id"] != out["thread_id"] || in["in_reply_to"].([]any)[0] != "<old@x.example>" {
+		t.Errorf("got %v", in)
+	}
+	full := e.ok("GET", "/v1/messages/"+in["id"].(string), key, nil)
+	names, headers := full["names"].(obj), full["headers"].(obj)
+	if names["bo@x.example"] != "Bo Martín" || names["ana@x.example"] != "Ana" || len(headers["x-thing"].([]any)) != 2 || headers["in-reply-to"].([]any)[0] != "<old@x.example>" {
+		t.Errorf("names %v, headers %v", names, headers)
+	}
+	for _, bad := range []obj{{"in_reply_to": "old"}, {"in_reply_to": "<a@b>\r\nBcc: x@x.example"}, {"references": []string{"<a@b> <c@d>"}}} {
+		bad["to"], bad["text"] = "ana@x.example", "x"
+		e.refused(400, "POST", "/v1/messages", key, bad)
+	}
+}
+
+func TestEmbeddedImages(t *testing.T) {
+	e := start(t, nil)
+	key := e.signUp("bot")
+	must(t, e.deliver(e.mail("To: bot@a.example\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b", "--b\nContent-Type: text/html\n\n<img src=cid:logo>\n--b\nContent-Type: image/png\nContent-Disposition: inline; filename=logo.png\nContent-ID: <logo>\n\nx\n--b\nContent-Type: image/png\nContent-Disposition: attachment; filename=chart.png\n\ny\n--b--"), "bot@a.example"))
+	as := e.messages(key, "")[0].(obj)["attachments"].([]any)
+	logo, chart := as[0].(obj), as[1].(obj)
+	if logo["inline"] != true || logo["content_id"] != "logo" || logo["filename"] != "logo.png" || chart["inline"] != false || chart["content_id"] != nil {
+		t.Errorf("got %v", as)
+	}
+}
+
 // Following along with after must never miss mail, however much arrives at once.
 func TestFollowingMissesNothing(t *testing.T) {
 	e := start(t, nil)

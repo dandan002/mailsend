@@ -118,8 +118,12 @@ func walk(p *Parsed, r *gomail.Reader) {
 			case ct == "text/html":
 				p.HTML = truncate(p.HTML + clean(string(data)))
 			default:
+				name := params["name"]
+				if _, disp, _ := h.ContentDisposition(); disp["filename"] != "" {
+					name = disp["filename"]
+				}
 				p.Attachments = append(p.Attachments, Attachment{
-					Filename: filename(params["name"], len(p.Attachments)), ContentType: clean(ct),
+					Filename: filename(name, len(p.Attachments)), ContentType: clean(ct),
 					ContentID: contentID(h.Get("Content-Id")), Inline: true, Data: data,
 				})
 			}
@@ -215,6 +219,45 @@ func headerText(h gomail.Header, key string) string {
 	}
 	return clean(v)
 }
+
+// Headers are an email's headers, decoded, by lowercase name. raw may be cut short after them.
+func Headers(raw []byte) map[string][]string {
+	out := map[string][]string{}
+	ent, _ := gomessage.Read(bytes.NewReader(raw))
+	if ent == nil {
+		return out
+	}
+	for f := ent.Header.Fields(); f.Next(); {
+		v, err := f.Text()
+		if err != nil {
+			v = f.Value()
+		}
+		k := strings.ToLower(clean(f.Key()))
+		out[k] = append(out[k], oneLine(clean(v)))
+	}
+	return out
+}
+
+// Names are what the people on an email are called in it, by address.
+func Names(raw []byte) map[string]string {
+	out := map[string]string{}
+	ent, _ := gomessage.Read(bytes.NewReader(raw))
+	if ent == nil {
+		return out
+	}
+	h := gomail.Header{Header: ent.Header}
+	for _, key := range []string{"From", "Reply-To", "To", "Cc"} {
+		for _, a := range addressList(h, key) {
+			if a.Name != "" && out[a.Address] == "" {
+				out[a.Address] = a.Name
+			}
+		}
+	}
+	return out
+}
+
+// IsID is whether a string is one Message-ID, brackets and all.
+func IsID(s string) bool { return idPattern.FindString(s) == s && s != "" && len(s) <= 900 }
 
 var idPattern = regexp.MustCompile(`<[^<>\s]+>`)
 

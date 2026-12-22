@@ -308,7 +308,20 @@ func (a *API) await(ctx context.Context, ag store.Agent, f store.Filter, wait ti
 }
 
 func (a *API) getMessage(_ http.ResponseWriter, r *http.Request, ag store.Agent) (any, error) {
-	return result(a.store.Message(r.Context(), ag.ID, r.PathValue("id")))
+	m, err := a.store.Message(r.Context(), ag.ID, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	head, err := a.store.RawHead(r.Context(), ag.ID, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	m.Names, m.Headers = message.Names(head), message.Headers(head)
+	// What the people it was sent to have, which is what they'll name in a reply.
+	if id := a.sentAs(m); id != "" {
+		m.MessageID = id
+	}
+	return m, nil
 }
 
 func (a *API) setRead(read bool) func(http.ResponseWriter, *http.Request, store.Agent) (any, error) {

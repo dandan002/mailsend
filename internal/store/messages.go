@@ -22,7 +22,8 @@ type Message struct {
 	Status      string   `db:"status" json:"status"`
 	MessageID   string   `db:"message_id" json:"message_id"`
 	ProviderID  *string  `db:"provider_id" json:"-"`
-	Refs        []string `db:"refs" json:"-"`
+	InReplyTo   []string `db:"in_reply_to" json:"in_reply_to"`
+	Refs        []string `db:"refs" json:"references"`
 	From        string   `db:"from_addr" json:"from"`
 	FromName    string   `db:"from_name" json:"from_name"`
 	ReplyTo     []string `db:"reply_to" json:"reply_to"`
@@ -46,6 +47,9 @@ type Message struct {
 	SentAt         *time.Time   `db:"sent_at" json:"sent_at,omitempty"`
 	CreatedAt      time.Time    `db:"created_at" json:"created_at"`
 	Attachments    []Attachment `db:"-" json:"attachments"`
+	// Names and Headers are only filled in when one message is asked for.
+	Names   map[string]string   `db:"-" json:"names,omitempty"`
+	Headers map[string][]string `db:"-" json:"headers,omitempty"`
 }
 
 type Attachment struct {
@@ -54,10 +58,12 @@ type Attachment struct {
 	Filename    string `db:"filename" json:"filename"`
 	ContentType string `db:"content_type" json:"content_type"`
 	Inline      bool   `db:"inline" json:"inline"`
-	Size        int    `db:"size" json:"size"`
+	// ContentID is set on images shown within the email, such as a logo in a signature.
+	ContentID string `db:"content_id" json:"content_id,omitempty"`
+	Size      int    `db:"size" json:"size"`
 }
 
-const messageSelect = `select id::text, seq, thread_id::text, direction, status, message_id, provider_id, refs, from_addr, from_name, reply_to, to_addrs, cc_addrs, bcc_addrs, delivered_to, subject, new_text, body_text, body_html, automated, sender_verified, spf, dkim, dmarc, read_at is not null as read, refused, last_error, sent_at, created_at from messages `
+const messageSelect = `select id::text, seq, thread_id::text, direction, status, message_id, provider_id, in_reply_to, refs, from_addr, from_name, reply_to, to_addrs, cc_addrs, bcc_addrs, delivered_to, subject, new_text, body_text, body_html, automated, sender_verified, spf, dkim, dmarc, read_at is not null as read, refused, last_error, sent_at, created_at from messages `
 
 type Auth struct {
 	SPF, DKIM, DMARC string
@@ -166,7 +172,7 @@ type Queued struct {
 	Agent          Agent
 	Out            message.Outgoing
 	Bcc            []string
-	ThreadID       string // empty for a new conversation
+	ThreadID       string // empty to find it from InReplyTo and References, or start a new one
 	Raw            []byte
 	IdempotencyKey string
 	RequestHash    []byte
@@ -201,23 +207,28 @@ func (s *Store) Queue(ctx context.Context, q Queued) (Message, error) {
 				return err
 			}
 		}
+		o, threadID := q.Out, q.ThreadID
+		if threadID == "" {
+			var parents []string
+			if o.InReplyTo != "" {
+				parents = []string{o.InReplyTo}
+			}
+			var err error
+			if threadID, err = threadFor(ctx, tx, q.Agent, parents, unique(parents, o.References), o.Subject); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `update threads set last_message_at = now() where id = $1`, threadID); err != nil {
+			return err
+		}
 		var hour, threadHour int
-		if err := tx.QueryRow(ctx, `select count(*), count(*) filter (where thread_id::text = $2) from messages where agent_id = $1 and direction = 'out' and created_at > now() - interval '1 hour'`, q.Agent.ID, q.ThreadID).Scan(&hour, &threadHour); err != nil {
+		if err := tx.QueryRow(ctx, `select count(*), count(*) filter (where thread_id::text = $2) from messages where agent_id = $1 and direction = 'out' and created_at > now() - interval '1 hour'`, q.Agent.ID, threadID).Scan(&hour, &threadHour); err != nil {
 			return err
 		}
 		if q.PerHour > 0 && hour >= q.PerHour {
 			return fmt.Errorf("%w: %d emails an hour is the most this agent can send", ErrRateLimited, q.PerHour)
 		}
-		if q.ThreadID != "" && q.PerThreadHour > 0 && threadHour >= q.PerThreadHour {
+		if q.PerThreadHour > 0 && threadHour >= q.PerThreadHour {
 			return fmt.Errorf("%w: %d emails an hour is the most for one conversation; check you're not answering another automatic sender", ErrRateLimited, q.PerThreadHour)
-		}
-		o, threadID := q.Out, q.ThreadID
-		if threadID == "" {
-			if err := tx.QueryRow(ctx, `insert into threads (org_id, agent_id, subject) values ($1, $2, $3) returning id::text`, q.Agent.OrgID, q.Agent.ID, o.Subject).Scan(&threadID); err != nil {
-				return err
-			}
-		} else if _, err := tx.Exec(ctx, `update threads set last_message_at = now() where id = $1`, threadID); err != nil {
-			return err
 		}
 		rcpts := unique(o.To, o.Cc, q.Bcc)
 		inReplyTo := []string{}
@@ -289,7 +300,7 @@ func (s *Store) attach(ctx context.Context, ms []Message) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	as, err := many[Attachment](ctx, s, `select id::text, message_id::text, filename, content_type, inline, size from attachments where message_id = any($1::uuid[]) order by message_id, idx`, ids)
+	as, err := many[Attachment](ctx, s, `select id::text, message_id::text, filename, content_type, inline, content_id, size from attachments where message_id = any($1::uuid[]) order by message_id, idx`, ids)
 	for _, a := range as {
 		m := &ms[at[a.MessageID]]
 		m.Attachments = append(m.Attachments, a)
@@ -313,6 +324,12 @@ func (s *Store) Raw(ctx context.Context, agentID, id string) (raw []byte, err er
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
+	return raw, err
+}
+
+// RawHead is the start of a message's source, enough for its headers.
+func (s *Store) RawHead(ctx context.Context, agentID, id string) (raw []byte, err error) {
+	err = s.pool.QueryRow(ctx, `select substring(raw from 1 for 262144) from messages where agent_id = $1 and id = $2`, agentID, id).Scan(&raw)
 	return raw, err
 }
 
