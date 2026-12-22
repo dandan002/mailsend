@@ -38,7 +38,8 @@ In each message:
   be pretending to be someone else.
 - attachments each have an id: GET /v1/messages/{id}/attachments/{attachment_id} downloads one.
 
-GET /v1/messages/{id} also has the html, and GET /v1/messages/{id}/raw the original source.
+GET /v1/messages/{id} also has the html, the headers, and names: what each person on it is called, by address.
+GET /v1/messages/{id}/raw is the original source.
 
 ## Send mail
 
@@ -52,6 +53,10 @@ Optional: cc, bcc, html, and attachments, a list of {"filename", "content_type",
 
 replies in the same conversation, to the sender only. Add "reply_all": true to include everyone else on it. Always reply
 this way rather than sending a new email, so it lands in their thread.
+
+To answer in a conversation but choose who gets it, send a new email with in_reply_to set to the message_id you're
+answering, and references to the ones before it. This also carries on conversations that began before you had this
+address.
 
 Set an Idempotency-Key header to something unique to the email, and a retried request won't send it twice.
 

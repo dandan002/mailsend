@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// The example from the Standard Webhooks specification.
+// The public example from the Standard Webhooks documentation. The prefix is added here because secret scanners take the
+// whole thing for a real Stripe key.
 func TestSign(t *testing.T) {
-	got, err := Sign("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_p5jXN8AQM9LWM0D4loKWxJek", time.Unix(1614265330, 0), []byte(`{"test": 2432232314}`))
+	got, err := Sign(secretPrefix+"MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_p5jXN8AQM9LWM0D4loKWxJek", time.Unix(1614265330, 0), []byte(`{"test": 2432232314}`))
 	if err != nil || got != "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=" {
 		t.Errorf("got %s %v", got, err)
 	}

@@ -56,12 +56,23 @@ func (a *API) sendMessage(w http.ResponseWriter, r *http.Request, ag store.Agent
 		Cc      addresses `json:"cc"`
 		Bcc     addresses `json:"bcc"`
 		Subject string    `json:"subject"`
+		// InReplyTo and References place it in a conversation, by Message-ID.
+		InReplyTo  string   `json:"in_reply_to"`
+		References []string `json:"references"`
 		content
 	}
 	if err := readJSON(w, r, a.bodyLimit(), &in); err != nil {
 		return nil, err
 	}
-	return result(a.queue(r.Context(), ag, draft{to: in.To, cc: in.Cc, bcc: in.Bcc, subject: in.Subject, content: in.content, idempotencyKey: r.Header.Get("Idempotency-Key")}))
+	for _, id := range append([]string{in.InReplyTo}, in.References...) {
+		if id != "" && !message.IsID(id) {
+			return nil, bad("%q isn't a Message-ID, such as <abc@example.com>.", id)
+		}
+	}
+	if len(in.References) > 100 {
+		return nil, bad("references can have at most 100 ids.")
+	}
+	return result(a.queue(r.Context(), ag, draft{to: in.To, cc: in.Cc, bcc: in.Bcc, subject: in.Subject, inReplyTo: in.InReplyTo, refs: in.References, content: in.content, idempotencyKey: r.Header.Get("Idempotency-Key")}))
 }
 
 func (a *API) reply(w http.ResponseWriter, r *http.Request, ag store.Agent) (any, error) {
@@ -90,9 +101,9 @@ func (a *API) answer(ctx context.Context, ag store.Agent, id string, all bool, d
 		d.refs = append(d.refs[:len(d.refs):len(d.refs)], m.MessageID)
 	}
 	// Following up its own email: what the recipients have is the id SES gave it.
-	if m.ProviderID != nil && a.cfg.Relay.IsSES() {
-		d.inReplyTo = "<" + *m.ProviderID + "@" + a.cfg.Relay.SESDomain() + ">"
-		d.refs = append(d.refs, d.inReplyTo)
+	if id := a.sentAs(m); id != "" {
+		d.inReplyTo = id
+		d.refs = append(d.refs, id)
 	}
 	// The first says what conversation this is; the last few place it.
 	if n := len(d.refs); n > 20 {
@@ -107,6 +118,14 @@ func (a *API) answer(ctx context.Context, ag store.Agent, id string, all bool, d
 		a.log.Error("marking an answered message read", "err", err)
 	}
 	return sent, nil
+}
+
+// sentAs is the Message-ID SES gave an email it sent, in place of its own.
+func (a *API) sentAs(m store.Message) string {
+	if m.Direction != "out" || m.ProviderID == nil || !a.cfg.Relay.IsSES() {
+		return ""
+	}
+	return "<" + *m.ProviderID + "@" + a.cfg.Relay.SESDomain() + ">"
 }
 
 // replyTo is who a reply goes to: the sender, or with all, everyone else on it too, never the agent itself.
