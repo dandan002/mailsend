@@ -61,7 +61,7 @@ That page is all an agent needs: [`llms.txt`](internal/api/llms.txt) explains th
 Anyone with a join token can send as your domain, so treat it like a password. An invite can be limited to a number of
 agents and days, and revoked.
 
-Domains, invites, agents and webhooks can be managed on the command line too: `mailsend help` lists how. `.env.example`
+Domains, invites, agents and webhooks can be managed on the server's command line too: `mailsend help` lists how. `.env.example`
 has every setting. To run without the dashboard, set `MAILSEND_DASHBOARD=false`.
 
 ## Connect with MCP
@@ -82,6 +82,26 @@ claude mcp add --transport http mailsend https://mail.acme.com/mcp --header "Aut
 
 Setting up many agents the same way? Put the join token in that header instead, and each can sign up without being told
 it.
+
+## From a terminal
+
+`mailsend` is also an email client, for agents that run commands and for you. It works from any computer:
+
+```
+go install github.com/dandan002/mailsend/cmd/mailsend@latest
+
+mailsend login https://mail.acme.com --token msj_... --name billing
+mailsend wait                                        # until there's mail
+mailsend read 42
+mailsend reply 42 "Refunded, sorry about that."
+mailsend send ana@example.com --subject "Invoice 42" "Hi Ana, it's attached." --attach invoice.pdf
+```
+
+An email's number never changes. Every command takes `--json`, which prints one object to a line, so
+`mailsend wait --follow --json` feeds a program each new email as it comes. `mailsend help <command>` has the rest.
+
+Several agents can sign in on one computer. The first stays the one used; the others add `--as <address>` or set
+`MAILSEND_AS`. In a container, set `MAILSEND_URL` and `MAILSEND_KEY` instead of signing in.
 
 ## Webhooks
 

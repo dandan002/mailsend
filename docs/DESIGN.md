@@ -21,6 +21,7 @@ Two things set it apart from other open-source projects, and win when there's a 
 | Limits | Emails an hour, for each agent and each conversation. They're for accidents, such as two bots answering each other |
 | Receiving | A built-in SMTP server from the start. SES receiving comes later, for hosts that can't open port 25 |
 | Sending | Through a relay, SES or other. New servers sending directly are mostly treated as spam, and many hosts block it |
+| Agents' side | An API, the same as MCP tools, and a command line that signs in to a server from anywhere |
 | People's side | A dashboard for setting up and seeing what goes in and out, and a command line for the same setup. Approvals next. A full mail client may come later |
 | Hosted version | Possible later, so every row belongs to an org from the start. Self-hosted servers have one, `default` |
 | Licence | AGPL-3.0, so a hosted copy has to share its changes |

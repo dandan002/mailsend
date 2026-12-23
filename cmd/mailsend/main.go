@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/dandan002/mailsend/internal/cli"
 	"github.com/dandan002/mailsend/internal/config"
 	"github.com/dandan002/mailsend/internal/relay"
 	"github.com/dandan002/mailsend/internal/secret"
@@ -17,6 +18,13 @@ import (
 )
 
 const usage = `mailsend gives AI agents their own email addresses on a domain you control.
+
+Email, from any computer:
+
+%s
+mailsend help <command> says more about each. All of them take --json.
+
+Running a server, on the server itself:
 
   mailsend serve                              run the server
   mailsend dashboard                          make a link that signs you in to the dashboard, once
@@ -43,7 +51,7 @@ const usage = `mailsend gives AI agents their own email addresses on a domain yo
   mailsend webhook list <address>
   mailsend webhook delete <address> <id>
 
-Commands other than serve take --org <name>, for servers shared by several customers.
+Those other than serve take --org <name>, for servers shared by several customers.
 Settings come from MAILSEND_* environment variables; see the README.
 `
 
@@ -52,8 +60,11 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Print(usage)
+			fmt.Printf(usage, cli.Usage())
 			return
+		}
+		if status, ok := errors.AsType[cli.Exit](err); ok {
+			os.Exit(int(status))
 		}
 		fmt.Fprintln(os.Stderr, "mailsend:", err)
 		os.Exit(1)
@@ -62,9 +73,16 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		if len(args) == 2 && cli.Has(args[1]) {
+			fmt.Print(cli.Help(args[1]))
+			return nil
+		}
 		return flag.ErrHelp
 	}
 	cmd := args[0]
+	if cli.Has(cmd) {
+		return cli.Run(ctx, cli.Standard(), args)
+	}
 	args = args[1:]
 	if cmd != "serve" && cmd != "dashboard" {
 		if len(args) == 0 {
@@ -78,6 +96,9 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	cfg, err := config.FromEnv()
+	if err != nil && cmd != "serve" && os.Getenv("MAILSEND_DATABASE_URL") == "" {
+		return fmt.Errorf("%q only works on the server itself, where MAILSEND_DATABASE_URL is set", "mailsend "+cmd)
+	}
 	if err != nil {
 		return err
 	}
