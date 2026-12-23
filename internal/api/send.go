@@ -196,8 +196,8 @@ func (a *API) queue(ctx context.Context, ag store.Agent, d draft) (store.Message
 		return none, bad("Say who it's to.")
 	case total > maxRecipients:
 		return none, bad("An email can go to at most %d people.", maxRecipients)
-	case !plain(d.subject) || len(d.subject) > 900:
-		return none, bad("subject must be one line of up to 900 characters.")
+	case !plain(d.subject) || len(d.subject) > message.MaxSubject:
+		return none, bad("subject must be one line of up to %d characters.", message.MaxSubject)
 	case strings.TrimSpace(d.Text) == "" && strings.TrimSpace(d.HTML) == "":
 		return none, bad("Give the email a text or html body.")
 	case strings.Contains(d.Text+d.HTML, "\x00"):
