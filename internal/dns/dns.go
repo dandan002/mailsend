@@ -3,6 +3,8 @@ package dns
 
 import (
 	"context"
+	"errors"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,25 @@ type Check struct {
 	Record
 	OK    bool
 	Found string // what's there instead, if it isn't right
+	Asked bool   // whether anyone answered: not hearing back doesn't mean it's missing
+}
+
+// Wrong counts the records that are missing or different. Without an answer about every one, nobody knows.
+func Wrong(checks []Check) (n int, known bool) {
+	known = true
+	for _, c := range checks {
+		known = known && (c.OK || c.Asked)
+		if !c.OK {
+			n++
+		}
+	}
+	return n, known
+}
+
+// answered is whether a lookup got an answer, even if that was that there's nothing.
+func answered(err error) bool {
+	var e *net.DNSError
+	return err == nil || errors.As(err, &e) && e.IsNotFound
 }
 
 // Resolver is the part of net.Resolver used here.
@@ -66,7 +87,8 @@ func lookup(ctx context.Context, r MXResolver, rec Record, hostname string) Chec
 	c := Check{Record: rec}
 	var others []string
 	if rec.Type == "MX" {
-		hosts, _ := r.LookupMXHosts(ctx, rec.Name)
+		hosts, err := r.LookupMXHosts(ctx, rec.Name)
+		c.Asked = answered(err)
 		for _, h := range hosts {
 			h = strings.TrimSuffix(h, ".")
 			c.OK = c.OK || strings.EqualFold(h, hostname)
@@ -78,7 +100,8 @@ func lookup(ctx context.Context, r MXResolver, rec Record, hostname string) Chec
 		if !strings.HasPrefix(kind, "v=") {
 			kind, _, _ = strings.Cut(kind, "=")
 		}
-		txts, _ := r.LookupTXT(ctx, rec.Name)
+		txts, err := r.LookupTXT(ctx, rec.Name)
+		c.Asked = answered(err)
 		for _, t := range txts {
 			c.OK = c.OK || matches(rec, t)
 			if strings.HasPrefix(strings.ToLower(t), strings.ToLower(kind)) {

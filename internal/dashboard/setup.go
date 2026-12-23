@@ -24,6 +24,7 @@ type step struct {
 	Number          int
 	ID, Title, Text string
 	Done, Now       bool // Now is the first that isn't done
+	Waiting         bool // for someone else
 }
 
 type bar struct {
@@ -34,6 +35,11 @@ type bar struct {
 }
 
 func (d *Dashboard) overview(w http.ResponseWriter, r *http.Request) error {
+	return d.overviewPage(w, r, http.StatusOK, "", "")
+}
+
+// overviewPage has what was typed for the first domain, and what's wrong with it.
+func (d *Dashboard) overviewPage(w http.ResponseWriter, r *http.Request, status int, typed, problem string) error {
 	ctx := r.Context()
 	t, err := d.store.Totals(ctx, d.org)
 	if err != nil {
@@ -53,6 +59,9 @@ func (d *Dashboard) overview(w http.ResponseWriter, r *http.Request) error {
 		{ID: "dns", Title: "Add the DNS records", Text: also, Done: t.Verified > 0},
 		{ID: "invite", Title: "Invite an agent", Done: t.Agents > 0},
 	}
+	if t.Tokens > 0 {
+		steps[3].Text, steps[3].Waiting = "Invite created. Waiting for an agent to use it.", true
+	}
 	finished := true
 	for i := range steps {
 		steps[i].Number = i + 1
@@ -60,7 +69,7 @@ func (d *Dashboard) overview(w http.ResponseWriter, r *http.Request) error {
 			steps[i].Now, finished = true, false
 		}
 	}
-	data := map[string]any{"Steps": steps, "Finished": finished, "Totals": t, "Domains": domains, "Localhost": d.cfg.Hostname == "localhost"}
+	data := map[string]any{"Steps": steps, "Finished": finished, "Totals": t, "Domains": domains, "Typed": typed, "Problem": problem, "Localhost": d.cfg.Hostname == "localhost"}
 	if len(domains) > 0 {
 		data["Domain"] = domains[0]
 	}
@@ -75,7 +84,7 @@ func (d *Dashboard) overview(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	return d.render(w, r, http.StatusOK, "overview", view{Nav: "overview", Title: "Overview", D: data})
+	return d.render(w, r, status, "overview", view{Nav: "overview", Title: "Overview", D: data})
 }
 
 func chart(days []store.Day) (bars []bar, top, in, out int) {
@@ -123,6 +132,9 @@ func (d *Dashboard) domainList(w http.ResponseWriter, r *http.Request, status in
 func (d *Dashboard) addDomain(w http.ResponseWriter, r *http.Request) error {
 	typed := r.PostFormValue("domain")
 	dom, err := ops.AddDomain(r.Context(), d.store, d.box, d.org, typed)
+	if err != nil && r.PostFormValue("from") == "setup" {
+		return d.overviewPage(w, r, http.StatusBadRequest, typed, sentence(err))
+	}
 	if err != nil {
 		return d.domainList(w, r, http.StatusBadRequest, typed, sentence(err))
 	}
@@ -140,6 +152,7 @@ type record struct {
 	Priority   string
 	State      string // checking, found, different or missing
 	Now        string // what's there, if it's different
+	Hint       string
 }
 
 func (d *Dashboard) records(r *http.Request, dom store.Domain, check bool) (rs []record, verified bool, zone string, servers, addresses []string) {
@@ -154,6 +167,11 @@ func (d *Dashboard) records(r *http.Request, dom store.Domain, check bool) (rs [
 		var checks []dns.Check
 		wg.Go(func() { checks, verified = dns.CheckAll(ctx, d.dns, dom, d.cfg.Hostname, relay) })
 		wg.Wait()
+		if wrong, known := dns.Wrong(checks); known && dom.VerifiedAt != nil && wrong != dom.RecordsWrong {
+			if err := d.store.SetRecordsWrong(ctx, dom.ID, wrong); err != nil {
+				d.log.Error("saving what a domain's records are like", "err", err)
+			}
+		}
 		for _, c := range checks {
 			seen[c.Type+c.Name] = c
 		}
@@ -173,6 +191,9 @@ func (d *Dashboard) records(r *http.Request, dom store.Domain, check bool) (rs [
 			if out.Host == "" {
 				out.Host = "@"
 			}
+		}
+		if relay.Enabled() && providerOf(relay) == "other" && strings.HasPrefix(rec.Value, "v=spf1") {
+			out.Hint = "Add your sending service's own include too. This one only covers this server."
 		}
 		if rec.Type == "MX" {
 			out.Priority, out.Value, _ = strings.Cut(rec.Value, " ")
@@ -200,10 +221,10 @@ func (d *Dashboard) domain(w http.ResponseWriter, r *http.Request) error {
 			on++
 		}
 	}
-	return d.render(w, r, http.StatusOK, "domain", view{Nav: "domains", Title: dom.Name, D: d.domainData(dom, rs, check, zone, servers, addresses, on)})
+	return d.render(w, r, http.StatusOK, "domain", view{Nav: "domains", Title: dom.Name, D: d.domainData(dom, rs, check, zone, servers, addresses, on, len(agents) == 0)})
 }
 
-func (d *Dashboard) domainData(dom store.Domain, rs []record, checked bool, zone string, servers, addresses []string, agents int) map[string]any {
+func (d *Dashboard) domainData(dom store.Domain, rs []record, checked bool, zone string, servers, addresses []string, agents int, settingUp bool) map[string]any {
 	provider, link := dns.Provider(servers)
 	missing := 0
 	for _, r := range rs {
@@ -213,7 +234,7 @@ func (d *Dashboard) domainData(dom store.Domain, rs []record, checked bool, zone
 	}
 	return map[string]any{
 		"Domain": dom, "Records": rs, "Checked": checked, "Missing": missing, "Zone": zone, "Provider": provider, "ProviderLink": link, "Addresses": addresses,
-		"Agents": agents, "Sending": d.sending.Get().Enabled(), "Service": serviceFor(d.sending.Get()), "SES": d.sending.Get().IsSES(), "Region": sesRegion(d.sending.Get().Host), "Localhost": d.cfg.Hostname == "localhost", "Local": d.cfg.Hostname == "localhost" && dom.VerifiedAt != nil,
+		"Agents": agents, "SettingUp": settingUp, "Sending": d.sending.Get().Enabled(), "Service": serviceFor(d.sending.Get()), "SES": d.sending.Get().IsSES(), "Region": sesRegion(d.sending.Get().Host), "Localhost": d.cfg.Hostname == "localhost", "Local": d.cfg.Hostname == "localhost" && dom.VerifiedAt != nil,
 	}
 }
 
@@ -236,7 +257,7 @@ func (d *Dashboard) domainRecords(w http.ResponseWriter, r *http.Request) error 
 			w.Header().Set("X-Reload", "1")
 		}
 	}
-	return d.render(w, r, http.StatusOK, "domain", view{D: d.domainData(dom, rs, true, zone, servers, addresses, 0)})
+	return d.render(w, r, http.StatusOK, "domain", view{D: d.domainData(dom, rs, true, zone, servers, addresses, 0, false)})
 }
 
 // zoneFile is the records as a file most DNS providers can import.
@@ -300,7 +321,7 @@ type provider struct {
 
 var providers = []provider{
 	{ID: "ses", Name: "Amazon SES", Port: 587, Link: "https://console.aws.amazon.com/ses/home#/smtp", Hint: "Use SMTP credentials, not AWS access keys."},
-	{ID: "resend", Name: "Resend", Host: "smtp.resend.com", User: "resend", Port: 587, Link: "https://resend.com/api-keys", Hint: "The first reply to a new email may start a new conversation."},
+	{ID: "resend", Name: "Resend", Host: "smtp.resend.com", User: "resend", Port: 587, Link: "https://resend.com/api-keys", Hint: "Create an API key with Sending access."},
 	{ID: "postmark", Name: "Postmark", Host: "smtp.postmarkapp.com", Port: 587, Link: "https://account.postmarkapp.com/servers", Hint: "Use your server API token for both."},
 	{ID: "sendgrid", Name: "SendGrid", Host: "smtp.sendgrid.net", User: "apikey", Port: 587, Link: "https://app.sendgrid.com/settings/api_keys", Hint: "Needs Mail Send access."},
 	{ID: "mailgun", Name: "Mailgun", Host: "smtp.mailgun.org", Port: 587, Link: "https://app.mailgun.com", Hint: "Use your sending domain's SMTP credentials."},
@@ -496,5 +517,9 @@ func sentence(err error) string {
 	if s == "" {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:] + "."
+	// A domain keeps its small letters.
+	if first, _, _ := strings.Cut(s, " "); !strings.Contains(first, ".") {
+		s = strings.ToUpper(s[:1]) + s[1:]
+	}
+	return s + "."
 }

@@ -1,15 +1,15 @@
 {{define "page"}}{{$d := .D}}{{$f := $d.F}}
 <div class="head"><h1>Emails</h1></div>
 <div class="toolbar">
-  <div class="tabs" role="group" aria-label="Direction"><a href="{{$d.AllTab}}"{{if not $f.Direction}} aria-current="true"{{end}}>All</a><a href="{{$d.InTab}}"{{if eq $f.Direction "in"}} aria-current="true"{{end}}>Received</a><a href="{{$d.OutTab}}"{{if eq $f.Direction "out"}} aria-current="true"{{end}}>Sent</a></div>
+  <div class="tabs" role="group" aria-label="Direction"><a href="{{$d.AllTab}}"{{if not $f.Direction}} aria-current="true"{{end}}>{{if not $f.Direction}}<i class="thumb"></i>{{end}}<span>All</span></a><a href="{{$d.InTab}}"{{if eq $f.Direction "in"}} aria-current="true"{{end}}>{{if eq $f.Direction "in"}}<i class="thumb"></i>{{end}}<span>Received</span></a><a href="{{$d.OutTab}}"{{if eq $f.Direction "out"}} aria-current="true"{{end}}>{{if eq $f.Direction "out"}}<i class="thumb"></i>{{end}}<span>Sent</span></a></div>
   <form method="get" data-auto>{{if $f.Direction}}<input type="hidden" name="direction" value="{{$f.Direction}}">{{end}}
     <label class="search">{{template "icon" "search"}}<span class="sr">Search</span><input type="search" name="q" value="{{$f.Search}}" placeholder="Subject or address"></label>
     <label><span class="sr">Agent</span><select name="agent"><option value="">All agents</option>{{range $d.Agents}}<option value="{{.ID}}"{{if eq .ID $f.AgentID}} selected{{end}}>{{.Address}}</option>{{end}}</select></label>
     {{if ne $f.Direction "in"}}<label><span class="sr">Status</span><select name="status"><option value="">All statuses</option><option value="queued"{{if eq $f.Status "queued"}} selected{{end}}>Waiting</option><option value="sent"{{if eq $f.Status "sent"}} selected{{end}}>Sent</option><option value="failed"{{if eq $f.Status "failed"}} selected{{end}}>Failed</option></select></label>{{end}}
     <noscript><button>Show</button></noscript></form>
 </div>
-{{if $d.Emails}}<div class="panel">{{template "emailrows" dict "Emails" $d.Emails "ForAgent" false}}</div>
+{{if $d.Emails}}{{template "emailrows" dict "Emails" $d.Emails "ForAgent" false "Live" $d.Newest}}
 {{if or $d.Older (not $d.Newest)}}<nav class="pages" aria-label="Pages">{{if not $d.Newest}}<a class="button" href="{{$d.First}}">Newest</a>{{end}}{{if $d.Older}}<a class="button" href="{{$d.Older}}">Older</a>{{end}}</nav>{{end}}
 {{else if $d.Filtered}}<div class="empty"><h2>No results</h2><a class="button" href="/dashboard/emails">Clear filters</a></div>
-{{else}}<div class="empty">{{template "envelope" dict "Name" "hello"}}<h2>No emails yet</h2></div>{{end}}
+{{else}}<div class="empty" data-live="emails">{{if $d.Agents}}{{template "envelope" dict "Domain" (domainof (index $d.Agents 0).Address)}}{{else}}{{template "envelope" dict}}{{end}}<h2>No emails yet</h2>{{if $d.Agents}}<p class="lead">Email {{(index $d.Agents 0).Address}} to try it.</p>{{else}}<a class="button" href="/dashboard">Finish setting up</a>{{end}}</div>{{end}}
 {{end}}

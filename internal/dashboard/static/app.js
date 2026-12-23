@@ -49,6 +49,7 @@
     if (b?.dataset.busy) setTimeout(() => { b.textContent = b.dataset.busy; b.disabled = true; });
   });
   addEventListener("pageshow", () => { for (const f of document.querySelectorAll("form[data-sent]")) delete f.dataset.sent; });
+  on("change", "#tls", (s) => { const p = document.getElementById("port"), usual = { starttls: "587", tls: "465", none: "25" }; if (Object.values(usual).includes(p.value) || !p.value) p.value = usual[s.value]; });
   on("change", "form[data-auto] select", (s) => s.form.requestSubmit());
 
   // A whole row is a link, without getting in the way of selecting text or the links in it.
@@ -58,15 +59,20 @@
 
   for (const box of document.querySelectorAll("[data-tabs]")) {
     const show = (name) => {
-      for (const t of box.querySelectorAll("[data-tab]")) { t.setAttribute("aria-selected", t.dataset.tab === name); t.tabIndex = t.dataset.tab === name ? 0 : -1; }
+      for (const t of box.querySelectorAll("[data-tab]")) { t.setAttribute("aria-selected", t.dataset.tab === name); t.tabIndex = t.dataset.tab === name ? 0 : -1; if (t.dataset.tab === name) t.prepend(box.querySelector(".thumb")); }
       for (const p of box.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== name;
     };
+    const slide = (name) => {
+      if (box.querySelector(`[data-tab="${name}"]`).ariaSelected === "true") return;
+      if (!document.startViewTransition) return show(name);
+      try { document.startViewTransition({ update: () => show(name), types: ["same"] }); } catch { show(name); }
+    };
     show(box.querySelector("[data-tab]").dataset.tab);
-    box.addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) show(t.dataset.tab); });
+    box.addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) slide(t.dataset.tab); });
     box.addEventListener("keydown", (e) => {
       const tabs = [...box.querySelectorAll("[data-tab]")], at = tabs.indexOf(e.target);
       if (at < 0 || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-      const next = tabs[(at + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; show(next.dataset.tab); next.focus();
+      const next = tabs[(at + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; slide(next.dataset.tab); next.focus();
     });
   }
 
@@ -75,21 +81,71 @@
     if (was.isEqualNode(now)) return;
     const a = [...was.childNodes], b = [...now.childNodes];
     if (was.nodeType !== 1 || was.nodeName !== now.nodeName || a.length !== b.length) return was.replaceWith(now);
+    for (const x of [...was.attributes]) if (!now.hasAttribute(x.name)) was.removeAttribute(x.name);
     for (const x of now.attributes) if (was.getAttribute(x.name) !== x.value) was.setAttribute(x.name, x.value);
     a.forEach((n, i) => update(n, b[i]));
   };
+  let moved = 0; addEventListener("pointermove", () => { moved = Date.now(); }, { passive: true });
+  // Rows are told apart by what they're about: new ones land, and the rest stay where they are.
+  const key = (r) => r.dataset.key || r.dataset.href;
+  const rows = (was, now) => {
+    const had = new Map([...was.rows].map((r) => [key(r), r])), coming = [...now.rows];
+    // Nothing moves under someone who's about to click.
+    if (was.matches(":hover") && Date.now() - moved < 2000 && coming.some((r) => !had.has(key(r)))) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches, top = new Map([...was.rows].map((r) => [r, r.offsetTop]));
+    let at = was.firstElementChild;
+    for (const r of coming) {
+      const old = had.get(key(r));
+      if (old) { had.delete(key(r)); if (old === at) at = at.nextElementSibling; else was.insertBefore(old, at); update(old, r); }
+      else { r.classList.add("new"); was.insertBefore(r, at); }
+    }
+    for (const r of had.values()) r.remove();
+    // The others make room.
+    if (!still) for (const [r, y] of top) if (r.isConnected && r.offsetTop !== y) r.animate([{ transform: `translateY(${y - r.offsetTop}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.22, 1, .36, 1)" });
+  };
 
-  // Something's on its way: look again until it's settled.
-  if (document.querySelector("[data-wait]")) {
-    let left = 30;
-    const again = async () => {
-      if (!document.hidden) {
-        try { const r = await fetch(location.href); if (r.ok && !(await r.text()).includes("data-wait")) return location.reload(); } catch {}
-        left--;
-      }
-      if (left > 0) setTimeout(again, 2000);
+  // Pages keep themselves up to date while someone's looking: quickly when something's on its way, and slower as time goes by.
+  const visible = () => document.hidden ? new Promise((r) => document.addEventListener("visibilitychange", r, { once: true })) : null;
+  const page = async (url) => { const r = await fetch(url); if (r.redirected || !r.ok) throw r; return new DOMParser().parseFromString(await r.text(), "text/html"); };
+  if (document.querySelector("[data-live]")) {
+    const started = Date.now();
+    const look = async () => {
+      await visible();
+      try {
+        const now = await page(location.href);
+        for (const el of document.querySelectorAll("[data-live]")) {
+          const next = now.querySelector(`[data-live="${el.dataset.live}"]`);
+          if (!next || next.nodeName !== el.nodeName) return location.replace(location.href.split("#")[0]);
+          if (el.nodeName === "TBODY") rows(el, next); else update(el, next);
+        }
+      } catch (e) { if (e instanceof Response && e.redirected) return location.replace(location.href.split("#")[0]); }
+      again();
     };
-    setTimeout(again, 1000);
+    const again = () => setTimeout(look, document.querySelector("[data-wait]") && Date.now() - started < 60000 ? 1500 : Date.now() - started < 600000 ? 6000 : 30000);
+    again();
+  }
+
+  // An invite's page waits for whoever uses it, and says who came.
+  const join = document.querySelector("[data-join]");
+  if (join) {
+    const agents = async () => [...(await page("/dashboard/agents")).querySelectorAll('tr[data-href^="/dashboard/agents/"] td a')];
+    let known;
+    const look = async () => {
+      await visible();
+      try {
+        const all = await agents();
+        const came = known && all.find((a) => !known.has(a.getAttribute("href")));
+        known ??= new Set(all.map((a) => a.getAttribute("href")));
+        if (came) {
+          const a = document.createElement("a"); a.href = came.getAttribute("href"); a.textContent = came.textContent;
+          const s = document.createElement("span"); s.className = "good"; s.textContent = " joined";
+          join.replaceChildren(a, s); document.querySelector(".prompt").classList.add("joined");
+          return;
+        }
+      } catch {}
+      setTimeout(look, 2500);
+    };
+    look();
   }
 
   // DNS records: looked up now, then every few seconds while the page is being watched and something's missing.

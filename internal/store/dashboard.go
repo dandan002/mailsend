@@ -193,7 +193,7 @@ type Totals struct {
 	Domains  int `db:"domains"`
 	Verified int `db:"verified"`
 	Agents   int `db:"agents"`
-	Tokens   int `db:"tokens"`
+	Tokens   int `db:"tokens"` // that can still be used
 	Messages int `db:"messages"`
 	Queued   int `db:"queued"`
 	Failed   int `db:"failed"`
@@ -201,7 +201,7 @@ type Totals struct {
 
 func (s *Store) Totals(ctx context.Context, orgID string) (Totals, error) {
 	return one[Totals](ctx, s, `select (select count(*) from domains where org_id = $1)::int as domains, (select count(*) from domains where org_id = $1 and verified_at is not null)::int as verified,
-		(select count(*) from agents where org_id = $1)::int as agents, (select count(*) from join_tokens where org_id = $1)::int as tokens,
+		(select count(*) from agents where org_id = $1)::int as agents, (select count(*) from join_tokens where org_id = $1 and revoked_at is null and (expires_at is null or expires_at > now()) and (max_uses is null or uses < max_uses))::int as tokens,
 		(select count(*) from messages where org_id = $1)::int as messages, (select count(*) from messages where org_id = $1 and status = 'queued')::int as queued,
 		(select count(*) from messages where org_id = $1 and status = 'failed' and created_at > now() - interval '14 days')::int as failed`, orgID)
 }

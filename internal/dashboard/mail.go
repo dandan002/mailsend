@@ -254,19 +254,25 @@ func (d *Dashboard) createInvite(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	base := d.cfg.BaseURL
-	text := ""
-	if dom.VerifiedAt == nil {
-		text = "Works once " + dom.Name + " is verified."
-	}
+	text := pending(dom)
 	return d.render(w, r, http.StatusOK, "secret", view{Nav: "agents", Title: "Invite created", D: secretPage{
 		Text: text, Back: "/dashboard/agents",
 		Prompt: fmt.Sprintf("Read %s/llms.txt and sign up for an email address with join token %s", base, token),
 		Items: []secretItem{
-			{Label: "MCP", Value: "claude mcp add --transport http mailsend " + base + "/mcp", Note: "Then say: Get yourself an email address with join token " + token, Block: true},
+			{Label: "MCP", Value: "claude mcp add --transport http mailsend " + base + "/mcp", Block: true},
+			{Label: "Then tell it", Value: "Get yourself an email address with join token " + token, Block: true},
 			{Label: "API", Value: fmt.Sprintf("curl -X POST %s/v1/agents -H 'Content-Type: application/json' \\\n  -d '{\"name\": \"billing-bot\", \"join_token\": \"%s\"}'", base, token), Block: true},
 			{Label: "Token", Value: token},
 		},
 	}})
+}
+
+// pending says so when what's just been made can't be used yet.
+func pending(dom store.Domain) string {
+	if dom.VerifiedAt != nil {
+		return ""
+	}
+	return "Works once " + dom.Name + " is verified."
 }
 
 func (d *Dashboard) revokeInvite(w http.ResponseWriter, r *http.Request) error {
@@ -276,9 +282,9 @@ func (d *Dashboard) revokeInvite(w http.ResponseWriter, r *http.Request) error {
 	return done(w, r, "/dashboard/agents", "revoked")
 }
 
-func (d *Dashboard) keyPage(w http.ResponseWriter, r *http.Request, title string, id, address, key string) error {
+func (d *Dashboard) keyPage(w http.ResponseWriter, r *http.Request, title string, id, address, key, pending string) error {
 	return d.render(w, r, http.StatusOK, "secret", view{Nav: "agents", Title: title, D: secretPage{
-		Text: "Anyone with this key can read and send this agent's mail.", Back: "/dashboard/agents/" + id,
+		Text: strings.TrimSpace("Anyone with this key can read and send this agent's mail. " + pending), Back: "/dashboard/agents/" + id,
 		Items: []secretItem{
 			{Label: "Address", Value: address},
 			{Label: "Key", Value: key},
@@ -301,7 +307,7 @@ func (d *Dashboard) createAgent(w http.ResponseWriter, r *http.Request) error {
 		}
 		return d.agentList(w, r, http.StatusBadRequest, "create", msg)
 	}
-	return d.keyPage(w, r, "Agent created", a.ID, a.Address, key)
+	return d.keyPage(w, r, "Agent created", a.ID, a.Address, key, pending(dom))
 }
 
 func (d *Dashboard) agent(w http.ResponseWriter, r *http.Request) error {
@@ -343,7 +349,7 @@ func (d *Dashboard) changeAgent(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		return d.keyPage(w, r, "New key created", a.ID, a.Address, key)
+		return d.keyPage(w, r, "New key created", a.ID, a.Address, key, "")
 	default:
 		return store.ErrNotFound
 	}

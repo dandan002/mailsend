@@ -132,9 +132,10 @@ type Domain struct {
 	DKIMPublic      string     `db:"dkim_public"`
 	VerifiedAt      *time.Time `db:"verified_at"`
 	CatchAllAgentID *string    `db:"catch_all_agent_id"`
+	RecordsWrong    int        `db:"records_wrong"` // DNS records missing or different, last time they were looked at
 }
 
-const domainCols = `id::text, org_id::text, name, verify_token, dkim_selector, dkim_key_sealed, dkim_public, verified_at, catch_all_agent_id::text`
+const domainCols = `id::text, org_id::text, name, verify_token, dkim_selector, dkim_key_sealed, dkim_public, verified_at, catch_all_agent_id::text, records_wrong`
 
 func (s *Store) AddDomain(ctx context.Context, d Domain) error {
 	tag, err := s.pool.Exec(ctx, `insert into domains (org_id, name, verify_token, dkim_selector, dkim_key_sealed, dkim_public) values ($1, $2, $3, $4, $5, $6) on conflict do nothing`,
@@ -159,6 +160,16 @@ func (s *Store) Domains(ctx context.Context, orgID string) ([]Domain, error) {
 
 func (s *Store) UnverifiedDomains(ctx context.Context) ([]Domain, error) {
 	return many[Domain](ctx, s, `select `+domainCols+` from domains where verified_at is null and created_at > now() - interval '30 days' order by created_at limit 200`)
+}
+
+// DomainsToRecheck are the verified ones whose records haven't been looked at for an hour.
+func (s *Store) DomainsToRecheck(ctx context.Context) ([]Domain, error) {
+	return many[Domain](ctx, s, `select `+domainCols+` from domains where verified_at is not null and (records_checked_at is null or records_checked_at < now() - interval '1 hour') order by records_checked_at nulls first limit 200`)
+}
+
+func (s *Store) SetRecordsWrong(ctx context.Context, domainID string, wrong int) error {
+	_, err := s.pool.Exec(ctx, `update domains set records_wrong = $2, records_checked_at = now() where id = $1`, domainID, wrong)
+	return err
 }
 
 // DKIMPublic is the public signing key of a verified domain here.

@@ -3,15 +3,16 @@
 <div class="setup">
   <div>
     <h1>Set up mailsend</h1>
-    <ol class="steps">
+    <ol class="steps"{{if not $d.Problem}} data-live="steps"{{end}}>
     {{range $i, $s := $d.Steps}}<li class="{{if .Done}}done{{else if .Now}}now{{end}}">
       <span class="n" aria-hidden="true">{{if .Done}}{{template "icon" "check"}}{{else}}{{.Number}}{{end}}</span>
       <div>
         <h2>{{.Title}}{{if .Done}}<span class="sr"> (done)</span>{{end}}</h2>
-        {{if not .Done}}{{if .Text}}<p class="hint">{{.Text}}</p>{{end}}
-        {{if eq .ID "domain"}}<form method="post" action="/dashboard/domains" class="joined"><label class="sr" for="domain">Domain</label><input id="domain" name="domain" placeholder="agents.example.com" autocapitalize="none" autocorrect="off" spellcheck="false" required data-preview autofocus><button class="primary">Add domain</button></form>
+        {{if not .Done}}{{if .Text}}<p class="hint{{if .Waiting}} shimmer{{end}}">{{.Text}}</p>{{end}}
+        {{if eq .ID "domain"}}{{template "error" $d.Problem}}<form method="post" action="/dashboard/domains" class="joined"><input type="hidden" name="from" value="setup"><label class="sr" for="domain">Domain</label><input id="domain" name="domain" value="{{$d.Typed}}" placeholder="agents.example.com" autocapitalize="none" autocorrect="off" spellcheck="false" required data-preview autofocus><button class="primary">Add domain</button></form>
         {{else if eq .ID "dns"}}{{with $d.Domain}}<a class="button{{if $s.Now}} primary{{end}}" href="/dashboard/domains/{{.ID}}">View records</a>{{end}}
         {{else if eq .ID "sending"}}<a class="button{{if .Now}} primary{{end}}" href="/dashboard/sending">Connect</a>
+        {{else if .Waiting}}<a class="button" href="/dashboard/agents">View invites</a>
         {{else if $d.Domain}}<form method="post" action="/dashboard/invites"><input type="hidden" name="domain" value="{{$d.Domain.ID}}"><input type="hidden" name="uses" value="1"><input type="hidden" name="days" value="7"><button{{if .Now}} class="primary"{{end}}>Create invite</button></form>{{end}}
         {{end}}
       </div></li>{{end}}
@@ -22,9 +23,10 @@
 {{else}}
 <div class="head"><h1>Overview</h1><div class="actions"><a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a></div></div>
 {{end}}
+{{range $d.Domains}}{{if and .VerifiedAt .RecordsWrong}}<div class="bar"><div><h2>{{.Name}} has {{count .RecordsWrong "DNS record"}} to fix</h2><p>Mail may not arrive until then.</p></div><a class="button" href="/dashboard/domains/{{.ID}}">View records</a></div>{{end}}{{end}}
 {{if $d.Bars}}
-<section class="panel volume" aria-label="Mail in the last 14 days">
-  <dl class="figures">
+<section class="volume" aria-label="Mail in the last 14 days">
+  <dl class="figures" data-live="figures">
     <div><dt><i class="key in"></i>Received</dt><dd>{{num $d.Received}}</dd></div>
     <div><dt><i class="key out"></i>Sent</dt><dd>{{num $d.Sent}}</dd></div>
     <div><dt>Waiting</dt><dd>{{if $d.Totals.Queued}}<a href="/dashboard/emails?status=queued">{{num $d.Totals.Queued}}</a>{{else}}0{{end}}</dd></div>
@@ -33,12 +35,12 @@
   </dl>
   <div class="chart" role="img" aria-label="Emails received and sent each day. The table below has the numbers.">
     <div class="grid" aria-hidden="true"><span>{{num $d.Top}}</span><span>{{num $d.Half}}</span><span>0</span></div>
-    <div class="bars">{{range $d.Bars}}<div tabindex="-1"><span class="in" style="height:{{printf "%.1f" .In}}%"></span><span class="out" style="height:{{printf "%.1f" .Out}}%"></span><em class="tip"><b>{{.Date.Format "Mon 2 Jan"}}</b><span><i class="key in"></i>{{num .Received}} received</span><span><i class="key out"></i>{{num .Sent}} sent</span></em>{{if .Label}}<small>{{.Date.Format "2 Jan"}}</small>{{end}}</div>{{end}}</div>
+    <div class="bars" data-live="bars">{{range $i, $b := $d.Bars}}<div style="--i:{{$i}}"><span class="in" style="height:{{printf "%.1f" .In}}%"></span><span class="out" style="height:{{printf "%.1f" .Out}}%"></span><em class="tip"><b>{{.Date.Format "Mon 2 Jan"}}</b><span><i class="key in"></i>{{num .Received}} received</span><span><i class="key out"></i>{{num .Sent}} sent</span></em>{{if .Label}}<small>{{.Date.Format "2 Jan"}}</small>{{end}}</div>{{end}}</div>
   </div>
   <details><summary>View as table</summary><div class="scroll"><table><thead><tr><th>Day</th><th class="end">Received</th><th class="end">Sent</th></tr></thead><tbody>{{range $d.Bars}}<tr><td>{{.Date.Format "Mon 2 Jan"}}</td><td class="end">{{num .Received}}</td><td class="end">{{num .Sent}}</td></tr>{{end}}</tbody></table></div></details>
 </section>
-<section><div class="head"><h2>Recent emails</h2><a href="/dashboard/emails">View all</a></div><div class="panel">{{template "emailrows" dict "Emails" $d.Emails "ForAgent" false}}</div></section>
+<section><div class="head"><h2>Recent emails</h2><a href="/dashboard/emails">View all</a></div>{{template "emailrows" dict "Emails" $d.Emails "ForAgent" false "Live" true}}</section>
 {{else if $d.Finished}}
-<div class="empty">{{template "envelope" dict "Domain" $d.Domain.Name}}<h2>No emails yet</h2><a class="button" href="/dashboard/agents">View agents</a></div>
+<div class="empty" data-live="emails">{{template "envelope" dict "Domain" $d.Domain.Name}}<h2>No emails yet</h2><a class="button" href="/dashboard/agents">View agents</a></div>
 {{end}}
 {{end}}

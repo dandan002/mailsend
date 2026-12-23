@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // the container has no time zones of its own
@@ -66,8 +67,16 @@ type asset struct {
 func New(cfg config.Config, org string, sending *relay.Source, st *store.Store, box *secret.Box, a *api.API, resolver Resolver, wake func(), log *slog.Logger) *Dashboard {
 	d := &Dashboard{cfg: cfg, org: org, sending: sending, store: st, box: box, api: a, dns: resolver, wake: wake, log: log, pages: map[string]*template.Template{}, assets: map[string]asset{}}
 	files, _ := fs.Glob(staticFiles, "static/*")
+	// The styles last, since they name other files, whose addresses change with their content.
+	css := slices.IndexFunc(files, func(f string) bool { return path.Ext(f) == ".css" })
+	files = append(slices.Delete(slices.Clone(files), css, css+1), files[css])
 	for _, f := range files {
 		data, _ := staticFiles.ReadFile(f)
+		if path.Ext(f) == ".css" {
+			for name, a := range d.assets {
+				data = bytes.ReplaceAll(data, []byte("url("+name+")"), []byte("url("+name+"?v="+a.hash+")"))
+			}
+		}
 		sum := sha256.Sum256(data)
 		kind := mime.TypeByExtension(path.Ext(f))
 		if strings.HasSuffix(f, ".woff2") {
@@ -204,7 +213,7 @@ var notes = map[string]string{
 	"catch-all":       "Catch-all on",
 	"catch-all-off":   "Catch-all off",
 	"webhook-deleted": "Webhook removed",
-	"webhook-tested":  "Test sent",
+	"webhook-tested":  "Test queued",
 	"retried":         "Resending",
 	"sending-saved":   "Sending connected",
 	"sending-forced":  "Saved without checking. Send a test to confirm.",
@@ -262,14 +271,24 @@ func zoneOf(r *http.Request) *time.Location {
 
 func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 	return template.FuncMap{
-		"static": func(name string) string { return "/dashboard/static/" + name + "?v=" + d.assets[name].hash },
-		"ago":    func(t any) template.HTML { return stamp(t, zone, true) },
-		"at":     func(t any) template.HTML { return stamp(t, zone, false) },
-		"join":   strings.Join,
-		"count":  count,
-		"why":    explain,
-		"first":  func(s string) string { return strings.ToUpper(s[:1]) + s[1:] },
-		"num":    number,
+		"static":   func(name string) string { return "/dashboard/static/" + name + "?v=" + d.assets[name].hash },
+		"ago":      func(t any) template.HTML { return stamp(t, zone, true) },
+		"at":       func(t any) template.HTML { return stamp(t, zone, false) },
+		"join":     strings.Join,
+		"count":    count,
+		"why":      explain,
+		"domainof": func(address string) string { return address[strings.LastIndex(address, "@")+1:] },
+		"first": func(v any) string {
+			s, _ := v.(string)
+			if p, ok := v.(*string); ok && p != nil {
+				s = *p
+			}
+			if s == "" {
+				return s
+			}
+			return strings.ToUpper(s[:1]) + s[1:]
+		},
+		"num": number,
 		"dict": func(kv ...any) map[string]any {
 			m := map[string]any{}
 			for i := 0; i+1 < len(kv); i += 2 {
@@ -313,6 +332,9 @@ func since(t, local time.Time) string {
 	switch s := time.Since(t); {
 	case s < -time.Minute:
 		s = -s
+		if s < time.Hour {
+			return fmt.Sprintf("in %d min", int(s.Minutes()+0.5))
+		}
 		if s < 48*time.Hour {
 			return "in " + count(int(s.Hours()+0.5), "hour")
 		}

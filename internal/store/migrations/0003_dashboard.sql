@@ -20,3 +20,7 @@ create table dashboard_links (
 
 create index messages_by_org on messages (org_id, seq desc);
 create index messages_by_org_and_time on messages (org_id, created_at);
+
+-- What the last look at a domain's DNS records found, since one that was right can go missing later.
+alter table domains add column records_wrong int not null default 0;
+alter table domains add column records_checked_at timestamptz;

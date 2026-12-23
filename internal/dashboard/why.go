@@ -37,15 +37,15 @@ func explain(stored string) refusal {
 	}
 	switch {
 	case has("not verified"):
-		r.Text = "The sending service hasn't verified this address or its domain. Verify it there, then send again."
+		r.Short, r.Text = "Not verified at the sending service", "The sending service hasn't verified this address or its domain. Verify it there, then send again."
 	case has("signing in to the relay"):
-		r.Text = "The sending service refused the login. Check it in Sending."
+		r.Short, r.Text = "Login refused", "The sending service refused the login. Check it in Sending."
 	case has("mailbox unavailable", "user unknown", "unknown user", "no such user", "does not exist", "5.1.1"):
-		r.Text = "This mailbox doesn't exist or can't get mail. Check the address."
+		r.Short, r.Text = "Mailbox doesn't exist", "This mailbox doesn't exist or can't get mail. Check the address."
 	case has("too large", "5.3.4", "size limit"):
-		r.Text = "The email is too large for the sending service."
+		r.Short, r.Text = "Too large", "The email is too large for the sending service."
 	case gaveUp:
-		r.Text = "The sending service couldn't take it after several tries."
+		r.Short, r.Text = "Gave up after several tries", "The sending service couldn't take it after several tries."
 	}
 	return r
 }

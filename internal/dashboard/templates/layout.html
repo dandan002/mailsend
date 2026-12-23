@@ -10,10 +10,10 @@
 <link rel="preload" href="{{static "sans.woff2"}}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{static "app.css"}}">
 <link rel="alternate" type="text/plain" href="/llms.txt" title="For agents">
+<script src="{{static "move.js"}}"></script>
 <script src="{{static "app.js"}}" defer></script>
 </head>
 <body{{if not .SignedIn}} class="outside"{{end}}>
-<div class="strip" aria-hidden="true"></div>
 <p class="sr" role="status" id="said"></p>
 {{- if .SignedIn}}
 <a class="skip" href="#main">Skip to content</a>
@@ -32,6 +32,7 @@
     </nav>
     <div class="foot">
       <p class="host">{{.Host}}</p>
+      <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}Docs</a>
       <form method="post" action="/dashboard/logout"><button class="quiet">{{template "icon" "logout"}}Sign out</button></form>
     </div>
   </header>
@@ -46,6 +47,6 @@
 </body>
 </html>{{end}}
 
-{{define "nav"}}<a href="{{.To}}"{{if eq .At .ID}} aria-current="page"{{end}}>{{template "icon" .ID}}{{.Name}}</a>{{end}}
+{{define "nav"}}<a href="{{.To}}"{{if eq .At .ID}} aria-current="page"{{end}}>{{if eq .At .ID}}<i class="here"></i>{{end}}{{template "icon" .ID}}{{.Name}}</a>{{end}}
 
 {{define "records"}}{{end}}

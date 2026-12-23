@@ -100,7 +100,7 @@ func serve(ctx context.Context, cfg config.Config, st *store.Store, box *secret.
 	return err
 }
 
-// verifyDomains keeps looking for the DNS records of domains that aren't verified yet.
+// verifyDomains keeps looking for the DNS records of domains that aren't verified yet, and now and then at the others'.
 func verifyDomains(ctx context.Context, cfg config.Config, sending *relay.Source, resolver *dns.Net, st *store.Store, log *slog.Logger) {
 	for {
 		ds, err := st.UnverifiedDomains(ctx)
@@ -116,6 +116,26 @@ func verifyDomains(ctx context.Context, cfg config.Config, sending *relay.Source
 				continue
 			}
 			log.Info("verified a domain", "domain", d.Name)
+		}
+		// A server only this machine can reach has no use for DNS.
+		if cfg.Hostname != "localhost" {
+			ds, err := st.DomainsToRecheck(ctx)
+			if err != nil && ctx.Err() == nil {
+				log.Error("reading domains to check again", "err", err)
+			}
+			for _, d := range ds {
+				checks, _ := dns.CheckAll(ctx, resolver, d, cfg.Hostname, sending.Get())
+				wrong, known := dns.Wrong(checks)
+				if !known {
+					continue
+				}
+				if wrong > d.RecordsWrong {
+					log.Warn("a domain's DNS records aren't right any more", "domain", d.Name, "wrong", wrong)
+				}
+				if err := st.SetRecordsWrong(ctx, d.ID, wrong); err != nil && ctx.Err() == nil {
+					log.Error("saving what a domain's records are like", "err", err)
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
