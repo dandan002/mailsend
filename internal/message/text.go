@@ -3,6 +3,7 @@ package message
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -133,9 +134,23 @@ func HTMLToText(src string) string {
 var rePrefix = regexp.MustCompile(`(?i)^\s*re\s*:`)
 
 // ReplySubject is the subject of a reply, without stacking "Re: Re:".
+// What came may be too long or have control characters in it, and that mustn't
+// keep it from being answered.
 func ReplySubject(s string) string {
-	if rePrefix.MatchString(s) {
-		return s
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, "")))
+	if !rePrefix.MatchString(s) {
+		s = strings.TrimSpace("Re: " + s)
 	}
-	return strings.TrimSpace("Re: " + s)
+	if len(s) > MaxSubject {
+		s = strings.TrimSpace(strings.ToValidUTF8(s[:MaxSubject], ""))
+	}
+	return s
 }
+
+// MaxSubject is the longest subject an email can be sent with, in bytes.
+const MaxSubject = 900
