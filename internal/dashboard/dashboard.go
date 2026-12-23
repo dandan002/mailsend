@@ -276,6 +276,7 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		"soon":     func(t *time.Time) bool { return time.Until(*t) < time.Minute },
 		"why":      explain,
 		"domainof": func(address string) string { return address[strings.LastIndex(address, "@")+1:] },
+		"local":    func(address string) string { return address[:max(0, strings.LastIndex(address, "@"))] },
 		"bare":     func(url string) string { return strings.TrimPrefix(url, "https://") },
 		// Long addresses break where they'd be read, not mid-word.
 		"wrap": func(s string) template.HTML {

@@ -53,8 +53,6 @@
   on("change", "#tls", (s) => { const p = document.getElementById("port"), usual = { starttls: "587", tls: "465", none: "25" }; if (Object.values(usual).includes(p.value) || !p.value) p.value = usual[s.value]; });
   on("change", "form[data-auto] select", (s) => s.form.requestSubmit());
 
-  on("input", "[data-preview]", (i) => { for (const b of document.querySelectorAll("[data-domain]")) b.textContent = i.value.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0] || i.placeholder; });
-
   for (const box of document.querySelectorAll("[data-tabs]")) {
     const show = (name) => {
       for (const t of box.querySelectorAll("[data-tab]")) { t.setAttribute("aria-selected", t.dataset.tab === name); t.tabIndex = t.dataset.tab === name ? 0 : -1; if (t.dataset.tab === name) t.prepend(box.querySelector(".thumb")); }
@@ -139,7 +137,7 @@
         if (came) {
           const a = document.createElement("a"); a.href = came.getAttribute("href"); a.textContent = came.textContent;
           const s = document.createElement("span"); s.className = "good"; s.textContent = " joined";
-          join.replaceChildren(a, s); document.querySelector(".prompt").classList.add("joined");
+          join.replaceChildren(a, s);
           return;
         }
       } catch {}

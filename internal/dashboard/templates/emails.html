@@ -12,5 +12,5 @@
 {{if $d.Emails}}{{template "emailrows" dict "Emails" $d.Emails "ForAgent" false "Live" $d.Newest}}
 {{if or $d.Older (not $d.Newest)}}<nav class="pages" aria-label="Pages">{{if not $d.Newest}}<a class="button" href="{{$d.First}}">Newest</a>{{end}}{{if $d.Older}}<a class="button" href="{{$d.Older}}">Older</a>{{end}}</nav>{{end}}
 {{else if $d.Filtered}}<div class="empty panel"><h2>No results</h2><a class="button" href="/dashboard/emails">Clear filters</a></div>
-{{else}}<div class="empty panel" data-live="emails">{{if $d.Agents}}{{template "envelope" dict "Domain" (domainof (index $d.Agents 0).Address)}}{{else}}{{template "envelope" dict}}{{end}}<h2>No emails yet</h2>{{if $d.Agents}}<p class="lead">Email {{(index $d.Agents 0).Address}} to try it.</p>{{else}}<a class="button" href="/dashboard">Finish setting up</a>{{end}}</div>{{end}}
+{{else}}<div class="empty panel" data-live="emails"><h2>No emails yet</h2>{{if $d.Agents}}<p class="lead">Email {{(index $d.Agents 0).Address}} to try it.</p>{{else}}<a class="button" href="/dashboard">Finish setting up</a>{{end}}</div>{{end}}
 {{end}}

@@ -2,15 +2,15 @@
 <div class="top"><h1>Agents</h1>{{if $d.Domains}}<div class="actions"><button data-open="create"><span>Add <span class="extra">manually</span></span></button><button class="primary" data-open="invite">{{template "icon" "plus"}}Invite agent</button></div>{{end}}</div>
 {{if $d.Agents}}
 <ol class="list panel" data-live="agents">
-{{range $d.Agents}}<li data-href="/dashboard/agents/{{.ID}}"{{if .SuspendedAt}} class="off"{{end}}>{{template "tile" dict "Tint" "blue" "Icon" "agents-on"}}<div class="main"><div><a href="/dashboard/agents/{{.ID}}">{{.Address}}</a>{{if .SuspendedAt}}<span class="aside bad">Stopped</span>{{end}}{{if .CatchAll}}<span class="aside">Catch-all</span>{{end}}</div><p>{{or .Description .DisplayName "No description"}}</p></div><div class="side-note"><span>{{num .Received}} received</span><span>{{num .Sent}} sent</span></div>{{if .LastAt}}{{ago .LastAt}}{{else}}<time>No mail</time>{{end}}{{template "icon" "next"}}</li>{{end}}
+{{range $d.Agents}}<li data-href="/dashboard/agents/{{.ID}}"{{if .SuspendedAt}} class="off"{{end}}><div class="main"><div><a href="/dashboard/agents/{{.ID}}">{{.Address}}</a>{{if .SuspendedAt}}<span class="aside">Stopped</span>{{end}}{{if .CatchAll}}<span class="aside">Catch-all</span>{{end}}</div><p>{{or .Description .DisplayName "No description"}}</p></div>{{if .LastAt}}{{ago .LastAt}}{{else}}<time>No mail</time>{{end}}</li>{{end}}
 </ol>
 {{else if $d.Domains}}
-<div class="empty panel" data-live="agents">{{template "envelope" dict "Domain" (index $d.Domains 0).Name}}<h2>No agents yet</h2><button class="primary" data-open="invite">Invite agent</button></div>
+<div class="empty panel" data-live="agents"><h2>No agents yet</h2><button class="primary" data-open="invite">Invite agent</button></div>
 {{else}}
-<div class="empty panel">{{template "envelope" dict}}<h2>Add a domain first</h2><a class="button primary" href="/dashboard/domains">Add domain</a></div>
+<div class="empty panel"><h2>Add a domain first</h2><a class="button primary" href="/dashboard/domains">Add domain</a></div>
 {{end}}
 {{if $d.Invites}}<section><div class="head"><h2>Invites</h2></div><ol class="list panel">
-{{range $d.Invites}}<li{{if ne .State "open"}} class="off"{{end}}>{{template "tile" dict "Tint" (or (and (eq .State "open") "blue") "") "Icon" "ticket"}}<div class="main"><div><b>{{or .Label "No label"}}</b>{{if ne .State "open"}}<span class="aside">{{if eq .State "used"}}Used up{{else}}{{first .State}}{{end}}</span>{{end}}</div><p>{{.Uses}}{{if .MaxUses}} of {{.MaxUses}}{{end}} used on {{.Domain}}. {{if .ExpiresAt}}Expires {{ago .ExpiresAt}}{{else}}Never expires{{end}}.</p></div>{{if eq .State "open"}}<form method="post" action="/dashboard/invites/{{.ID}}/revoke" data-confirm="Revoke this invite? Agents that already joined keep working."><button class="red">Revoke</button></form>{{end}}</li>{{end}}
+{{range $d.Invites}}<li{{if ne .State "open"}} class="off"{{end}}><div class="main"><div><b>{{or .Label "No label"}}</b>{{if ne .State "open"}}<span class="aside">{{if eq .State "used"}}Used up{{else}}{{first .State}}{{end}}</span>{{end}}</div><p>{{.Uses}}{{if .MaxUses}} of {{.MaxUses}}{{end}} used on {{.Domain}}. {{if .ExpiresAt}}Expires {{ago .ExpiresAt}}{{else}}Never expires{{end}}.</p></div>{{if eq .State "open"}}<form method="post" action="/dashboard/invites/{{.ID}}/revoke" data-confirm="Revoke this invite? Agents that already joined keep working."><button class="text">Revoke</button></form>{{end}}</li>{{end}}
 </ol></section>{{end}}
 {{if $d.Domains}}
 <dialog id="invite" class="glass"{{if eq $d.Open "invite"}} open{{end}} aria-labelledby="invite-title"><form method="post" action="/dashboard/invites" class="form"><h2 id="invite-title">Invite agent</h2>{{if eq $d.Open "invite"}}{{template "error" $d.Problem}}{{end}}

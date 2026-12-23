@@ -1,30 +1,24 @@
 {{define "page"}}{{$d := .D}}{{$m := $d.M}}
 <div class="top"><a class="back" href="/dashboard/emails">{{template "icon" "back"}}Emails</a><div class="actions"><a class="button" href="/dashboard/emails/{{$m.ID}}/raw">{{template "icon" "download"}}Download</a></div></div>
-<div class="title">{{template "statustile" $m.Status}}<h1>{{.Title}}</h1><p class="lead" data-live="status"{{if eq $m.Status "queued"}} data-wait{{end}}>{{template "status" $m.Status}} {{if $m.SentAt}}{{at $m.SentAt}}{{else}}{{at $m.CreatedAt}}{{end}}</p></div>
-<div class="stack trouble" data-live="trouble">{{- if or $m.Refused $m.Error}}
-{{range $m.Refused}}{{with why .}}<div class="error panel"><div>{{if .To}}<b>{{.To}}:</b> {{end}}{{.Text}}<code>{{.Raw}}</code></div></div>{{end}}{{end}}
-{{if $m.Error}}<div class="error later panel"><div>{{if eq $m.Status "queued"}}Not sent yet. Trying again soon.{{else}}Not sent.{{end}}<code>{{$m.Error}}</code></div></div>{{end}}
-{{end -}}</div>
-<div class="reading"><div>
-  {{$agent := print "/dashboard/agents/" $d.Agent.ID}}{{$shown := eq $m.From $d.Agent.Address}}<dl class="meta panel">
+<div class="title"><h1>{{.Title}}</h1><p class="lead" data-live="status"{{if eq $m.Status "queued"}} data-wait{{end}}>{{template "status" $m.Status}} {{if $m.SentAt}}{{at $m.SentAt}}{{else}}{{at $m.CreatedAt}}{{end}}</p></div>
+<div class="trouble" data-live="trouble">{{- if or $m.Refused $m.Error}}<ol class="list panel">
+{{range $m.Refused}}{{with why .}}<li><div class="main"><b>{{.Text}}</b><p>{{if .To}}{{.To}}: {{end}}{{.Raw}}</p></div></li>{{end}}{{end}}
+{{if $m.Error}}<li><div class="main"><b>{{if eq $m.Status "queued"}}Not sent yet. Trying again soon.{{else}}Not sent{{end}}</b><p>{{$m.Error}}</p></div></li>{{end}}
+</ol>{{end -}}</div>
+{{$agent := print "/dashboard/agents/" $d.Agent.ID}}{{$shown := eq $m.From $d.Agent.Address}}<dl class="meta panel">
     <div><dt>From</dt><dd class="person">{{if $m.FromName}}<span>{{$m.FromName}}</span>{{end}}{{if $shown}}<a href="{{$agent}}">{{$m.From}}</a>{{else}}<span{{if $m.FromName}} class="hint"{{end}}>{{$m.From}}</span>{{end}}</dd></div>
     <div><dt>To</dt><dd>{{range $i, $to := $m.To}}{{if $i}}, {{end}}{{if and (not $shown) (eq $to $d.Agent.Address)}}{{$shown = true}}<a href="{{$agent}}">{{$to}}</a>{{else}}{{$to}}{{end}}{{end}}</dd></div>
     {{if $m.Cc}}<div><dt>Cc</dt><dd>{{join $m.Cc ", "}}</dd></div>{{end}}
     {{if $m.Bcc}}<div><dt>Bcc</dt><dd>{{join $m.Bcc ", "}}</dd></div>{{end}}
     {{if not $shown}}<div><dt>Agent</dt><dd><a href="{{$agent}}">{{$d.Agent.Address}}</a></dd></div>{{end}}
+    {{if eq $m.Direction "in"}}<div><dt>Sender</dt><dd>{{if $m.SenderVerified}}Verified{{else}}Not verified, so it could be forged{{end}}<small>SPF {{or $m.SPF "none"}}, DKIM {{or $m.DKIM "none"}}, DMARC {{or $m.DMARC "none"}}{{if $m.Automated}}. Automated, so agents are told not to reply{{end}}</small></dd></div>{{end}}
+    {{if $m.Attachments}}<div><dt>Files</dt><dd>{{range $m.Attachments}}<span class="file"><a href="/dashboard/emails/{{$m.ID}}/attachments/{{.ID}}">{{.Filename}}</a> <span class="hint">{{size .Size}}</span></span>{{end}}</dd></div>{{end}}
   </dl>
-  {{if $m.Attachments}}<ul class="list panel files">{{range $m.Attachments}}<li>{{template "tile" dict "Tint" "blue" "Icon" "file"}}<div class="main"><a href="/dashboard/emails/{{$m.ID}}/attachments/{{.ID}}">{{.Filename}}</a><p>{{size .Size}}</p></div>{{template "icon" "download"}}</li>{{end}}</ul>{{end}}
-  <div class="panel body" data-tabs>
+    <div class="panel body" data-tabs>
     <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="text"><i class="thumb"></i><span>Text</span></button>{{if $m.HTML}}<button role="tab" aria-selected="false" data-tab="html"><span>HTML</span></button>{{end}}<button role="tab" aria-selected="false" data-tab="headers"><span>Headers</span></button></div>
     <div role="tabpanel" data-panel="text"><pre>{{if $m.Text}}{{$m.Text}}{{else}}(no text){{end}}</pre></div>
     {{if $m.HTML}}<div role="tabpanel" data-panel="html"><p class="hint">Remote images are blocked.</p><iframe src="/dashboard/emails/{{$m.ID}}/html" sandbox loading="lazy" title="The email as HTML"></iframe></div>{{end}}
     <div role="tabpanel" data-panel="headers"><table class="kv"><tbody>{{range $d.Headers}}<tr><th>{{.Name}}</th><td>{{.Value}}</td></tr>{{end}}</tbody></table></div>
   </div>
-</div>
-{{if or (eq $m.Direction "in") (gt (len $d.Thread) 1)}}<aside>
-  {{if eq $m.Direction "in"}}<section><h2>Sender</h2><div class="panel sender"><div class="notice">{{if $m.SenderVerified}}{{template "tile" dict "Tint" "green" "Icon" "safe"}}<div><h3>Verified</h3><p>It came from {{domainof $m.From}}.</p></div>{{else}}{{template "tile" dict "Tint" "amber" "Icon" "doubt"}}<div><h3>Not verified</h3><p>The address could be forged.</p></div>{{end}}</div>
-  <dl class="checks">{{template "check" dict "Name" "SPF" "Value" $m.SPF}}{{template "check" dict "Name" "DKIM" "Value" $m.DKIM}}{{template "check" dict "Name" "DMARC" "Value" $m.DMARC}}</dl>{{if $m.Automated}}<p class="hint">Automated. Agents are told not to reply.</p>{{end}}</div></section>{{end}}
-  {{if gt (len $d.Thread) 1}}<section><h2>Conversation</h2><ol class="list panel thread">{{range $d.Thread}}<li{{if eq .ID $m.ID}} aria-current="true"{{end}}><div class="main"><a href="/dashboard/emails/{{.ID}}">{{or .FromName .From}}</a><p>{{.NewText}}</p></div>{{ago .CreatedAt}}</li>{{end}}</ol></section>{{end}}
-</aside>{{end}}</div>
+{{if gt (len $d.Thread) 1}}<section><div class="head"><h2>Conversation</h2></div><ol class="list panel thread">{{range $d.Thread}}<li{{if eq .ID $m.ID}} aria-current="true"{{end}}><div class="main"><a href="/dashboard/emails/{{.ID}}">{{or .FromName .From}}</a><p>{{.NewText}}</p></div>{{ago .CreatedAt}}</li>{{end}}</ol></section>{{end}}
 {{end}}
-{{define "check"}}<div><dt>{{.Name}}</dt><dd{{if eq .Value "pass"}} class="good"{{end}}>{{first (or .Value "none")}}</dd></div>{{end}}

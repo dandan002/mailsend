@@ -2,11 +2,11 @@
 <div class="top"><h1>Domains</h1>{{if $d.Domains}}<div class="actions"><button class="primary" data-open="add">{{template "icon" "plus"}}Add domain</button></div>{{end}}</div>
 {{if $d.Domains}}
 <ol class="list panel">
-{{range $d.Domains}}<li data-href="/dashboard/domains/{{.ID}}">{{template "domaintile" .}}<div class="main"><a href="/dashboard/domains/{{.ID}}">{{.Name}}</a><p>{{template "verified" .}}</p></div><span class="count">{{count (index $d.Agents .ID) "agent"}}</span>{{template "icon" "next"}}</li>{{end}}
+{{range $d.Domains}}<li data-href="/dashboard/domains/{{.ID}}"><div class="main"><a href="/dashboard/domains/{{.ID}}">{{.Name}}</a><p>{{template "verified" .}}</p></div><span class="count">{{count (index $d.Agents .ID) "agent"}}</span></li>{{end}}
 </ol>
 <dialog id="add" class="glass"{{if $d.Problem}} open{{end}} aria-labelledby="add-title"><form method="post" action="/dashboard/domains" class="form"><h2 id="add-title">Add domain</h2>{{template "adddomain" $d}}<div class="actions"><button class="primary">Add domain</button><button type="button" class="quiet" data-close>Cancel</button></div></form></dialog>
 {{else}}
-<div class="empty wide panel">{{template "envelope" dict}}<form method="post" action="/dashboard/domains" class="form">{{template "adddomain" $d}}<div class="actions"><button class="primary">Add domain</button></div></form></div>
+<form method="post" action="/dashboard/domains" class="form panel">{{template "adddomain" $d}}<div class="actions"><button class="primary">Add domain</button></div></form>
 {{end}}
 {{end}}
-{{define "adddomain"}}{{template "error" .Problem}}<div><label for="domain">Domain</label><input id="domain" name="domain" value="{{.Typed}}" placeholder="agents.example.com" autocapitalize="none" autocorrect="off" spellcheck="false" required data-preview><p class="hint">Already get mail there? Use a subdomain.</p></div>{{end}}
+{{define "adddomain"}}{{template "error" .Problem}}<div><label for="domain">Domain</label><input id="domain" name="domain" value="{{.Typed}}" placeholder="agents.example.com" autocapitalize="none" autocorrect="off" spellcheck="false" required><p class="hint">Already get mail there? Use a subdomain.</p></div>{{end}}
