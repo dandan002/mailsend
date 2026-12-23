@@ -38,14 +38,14 @@
     </div>
   </header>
   <div id="more" popover class="menu glass">
-    <a href="/dashboard/webhooks">{{template "icon" "webhooks"}}Webhooks</a>
-    <a href="/dashboard/sending">{{template "icon" "sending"}}Sending</a>
-    <a href="/dashboard/settings">{{template "icon" "settings"}}Settings</a>
-    <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}Docs</a>
-    <form method="post" action="/dashboard/logout"><button>{{template "icon" "logout"}}Sign out</button></form>
+    <a href="/dashboard/webhooks"{{if eq .Nav "webhooks"}} aria-current="page"{{end}}>{{template "tile" dict "Tint" (or (and (eq .Nav "webhooks") "blue") "") "Icon" "webhooks-on"}}Webhooks</a>
+    <a href="/dashboard/sending"{{if eq .Nav "sending"}} aria-current="page"{{end}}>{{template "tile" dict "Tint" (or (and (eq .Nav "sending") "blue") "") "Icon" "sending-on"}}Sending</a>
+    <a href="/dashboard/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{template "tile" dict "Tint" (or (and (eq .Nav "settings") "blue") "") "Icon" "settings-on"}}Settings</a>
+    <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "tile" dict "Tint" "" "Icon" "docs-on"}}Docs</a>
+    <form method="post" action="/dashboard/logout"><button>{{template "tile" dict "Tint" "" "Icon" "logout-on"}}Sign out</button></form>
   </div>
   <main id="main" tabindex="-1">
-    {{- if .Note}}<p class="note" role="status">{{.Note}}</p>{{end}}
+    {{- if .Note}}<div class="panel notice note" role="status">{{template "tile" dict "Tint" "green" "Icon" "good"}}<p>{{.Note}}</p></div>{{end}}
     {{template "page" .}}
   </main>
 </div>

@@ -1,8 +1,12 @@
 // Glass bends what's behind its edge. Only Chromium can do that to a page, so elsewhere glass just blurs.
 (() => {
+  // Once something's passing under the title, it gets its glass.
+  const under = () => document.documentElement.classList.toggle("under", scrollY > 4);
+  addEventListener("scroll", under, { passive: true }); under();
+
   // A soft light follows the pointer round the rim.
   addEventListener("pointermove", (e) => {
-    const g = e.target.closest?.(".glass, .top button, .top .button, .top .back"); if (!g) return;
+    const g = e.target.closest?.(".glass, .panel, .top button, .top .button, .top .back"); if (!g) return;
     const r = g.getBoundingClientRect(); g.style.setProperty("--x", `${e.clientX - r.left}px`); g.style.setProperty("--y", `${e.clientY - r.top}px`);
   }, { passive: true });
 
@@ -33,7 +37,7 @@
   };
   const fit = (el) => {
     const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight); if (!w || !h || w * h > 260000) return;
-    el.style.setProperty("--lens", `blur(${h > 60 ? 5 : 3}px) url(#${lens(w, h, parseFloat(getComputedStyle(el).borderTopLeftRadius))})`);
+    el.style.setProperty("--lens", `blur(${h > 60 ? 10 : 3}px) url(#${lens(w, h, parseFloat(getComputedStyle(el).borderTopLeftRadius))})`);
   };
   const seen = new ResizeObserver((all) => { for (const e of all) fit(e.target); });
   // Only what the page passes under.

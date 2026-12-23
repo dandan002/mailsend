@@ -276,6 +276,11 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		"soon":     func(t *time.Time) bool { return time.Until(*t) < time.Minute },
 		"why":      explain,
 		"domainof": func(address string) string { return address[strings.LastIndex(address, "@")+1:] },
+		"bare":     func(url string) string { return strings.TrimPrefix(url, "https://") },
+		// Long addresses break where they'd be read, not mid-word.
+		"wrap": func(s string) template.HTML {
+			return template.HTML(strings.NewReplacer("@", "<wbr>@", "/", "/<wbr>").Replace(template.HTMLEscapeString(s)))
+		},
 		"first": func(v any) string {
 			s, _ := v.(string)
 			if p, ok := v.(*string); ok && p != nil {
@@ -338,13 +343,13 @@ func since(t, local time.Time) string {
 		}
 		return "in " + count(int(s.Hours()/24+0.5), "day")
 	case s < time.Minute:
-		return "just now"
+		return "now"
 	case s < time.Hour:
-		return fmt.Sprintf("%d min ago", int(s.Minutes()))
+		return fmt.Sprintf("%dm ago", int(s.Minutes()))
 	case s < 24*time.Hour:
-		return count(int(s.Hours()), "hour") + " ago"
+		return fmt.Sprintf("%dh ago", int(s.Hours()))
 	case s < 7*24*time.Hour:
-		return count(int(s.Hours()/24), "day") + " ago"
+		return fmt.Sprintf("%dd ago", int(s.Hours()/24))
 	case t.Year() == time.Now().Year():
 		return local.Format("2 Jan")
 	}

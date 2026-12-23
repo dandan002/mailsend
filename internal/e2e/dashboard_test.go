@@ -306,7 +306,7 @@ func TestDashboardSetup(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 	page = b.get("/dashboard/agents")
-	has(t, page, "helper@agents.b.example", "For support", "used up")
+	has(t, page, "helper@agents.b.example", "For support", "Used up")
 	if strings.Contains(page, token) {
 		t.Error("the token is shown again")
 	}
