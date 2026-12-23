@@ -1,6 +1,10 @@
 package dashboard
 
-import "testing"
+import (
+	"html/template"
+	"testing"
+	"time"
+)
 
 func TestExplain(t *testing.T) {
 	for stored, want := range map[string]refusal{
@@ -14,6 +18,19 @@ func TestExplain(t *testing.T) {
 		got := explain(stored)
 		if got.To != want.To || got.Short != want.Short || got.Text != want.Text {
 			t.Errorf("%q: got %+v", stored, got)
+		}
+	}
+}
+
+func TestWrap(t *testing.T) {
+	wrap := (&Dashboard{}).funcs(time.UTC)["wrap"].(func(string) template.HTML)
+	for in, want := range map[string]string{
+		"bot@agents.example.com":  "bot<wbr>@agents.example.com",
+		"app.example.com/hooks/a": "app.example.com/<wbr>hooks/<wbr>a",
+		`<script>"@x</script>&'`:  "&lt;script&gt;&#34;<wbr>@x&lt;/<wbr>script&gt;&amp;&#39;",
+	} {
+		if got := string(wrap(in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}
 }

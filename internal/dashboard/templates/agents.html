@@ -1,17 +1,17 @@
 {{define "page"}}{{$d := .D}}
-<div class="top"><h1>Agents</h1>{{if $d.Domains}}<div class="actions"><button data-open="create">Add manually</button><button class="primary" data-open="invite">{{template "icon" "plus"}}Invite agent</button></div>{{end}}</div>
+<div class="top"><h1>Agents</h1>{{if $d.Domains}}<div class="actions"><button data-open="create"><span>Add <span class="extra">manually</span></span></button><button class="primary" data-open="invite">{{template "icon" "plus"}}Invite agent</button></div>{{end}}</div>
 {{if $d.Agents}}
-<div class="scroll"><table><thead><tr><th>Address</th><th class="wide">Description</th><th class="end wide">Received</th><th class="end wide">Sent</th><th class="end">Last email</th></tr></thead><tbody data-live="agents">
-{{range $d.Agents}}<tr data-href="/dashboard/agents/{{.ID}}"{{if .SuspendedAt}} class="off"{{end}}><td><a href="/dashboard/agents/{{.ID}}">{{.Address}}</a>{{if .SuspendedAt}}<span class="aside bad">stopped</span>{{end}}{{if .CatchAll}}<span class="aside">catch-all</span>{{end}}</td><td class="wide about">{{or .Description .DisplayName}}</td><td class="end wide">{{num .Received}}</td><td class="end wide">{{num .Sent}}</td><td class="end">{{if .LastAt}}{{ago .LastAt}}{{else}}<span class="lead">Never</span>{{end}}</td></tr>{{end}}
-</tbody></table></div>
+<ol class="list panel" data-live="agents">
+{{range $d.Agents}}<li data-href="/dashboard/agents/{{.ID}}"{{if .SuspendedAt}} class="off"{{end}}><div class="main"><div><a href="/dashboard/agents/{{.ID}}">{{.Address}}</a>{{if .SuspendedAt}}<span class="aside">Stopped</span>{{end}}{{if .CatchAll}}<span class="aside">Catch-all</span>{{end}}</div><p>{{or .Description .DisplayName "No description"}}</p></div>{{if .LastAt}}{{ago .LastAt}}{{else}}<time>No mail</time>{{end}}</li>{{end}}
+</ol>
 {{else if $d.Domains}}
-<div class="empty" data-live="agents">{{template "envelope" dict "Domain" (index $d.Domains 0).Name}}<h2>No agents yet</h2><button class="primary" data-open="invite">Invite agent</button></div>
+<div class="empty panel" data-live="agents"><h2>No agents yet</h2><button class="primary" data-open="invite">Invite agent</button></div>
 {{else}}
-<div class="empty">{{template "envelope" dict}}<h2>Add a domain first</h2><a class="button primary" href="/dashboard/domains">Add domain</a></div>
+<div class="empty panel"><h2>Add a domain first</h2><a class="button primary" href="/dashboard/domains">Add domain</a></div>
 {{end}}
-{{if $d.Invites}}<section><h2>Invites</h2><div class="scroll"><table><thead><tr><th>Label</th><th class="wide">Domain</th><th>Used</th><th>Expires</th><th class="end"><span class="sr">Actions</span></th></tr></thead><tbody>
-{{range $d.Invites}}<tr{{if ne .State "open"}} class="off"{{end}}><td>{{or .Label "No label"}}{{if ne .State "open"}}<span class="aside">{{if eq .State "used"}}used up{{else}}{{.State}}{{end}}</span>{{end}}</td><td class="wide">{{.Domain}}</td><td class="fit">{{.Uses}}{{if .MaxUses}} of {{.MaxUses}}{{end}}</td><td class="fit">{{if .ExpiresAt}}{{ago .ExpiresAt}}{{else}}Never{{end}}</td><td class="end">{{if eq .State "open"}}<form method="post" action="/dashboard/invites/{{.ID}}/revoke" data-confirm="Revoke this invite? Agents that already joined keep working."><button class="quiet">Revoke</button></form>{{end}}</td></tr>{{end}}
-</tbody></table></div></section>{{end}}
+{{if $d.Invites}}<section><div class="head"><h2>Invites</h2></div><ol class="list panel">
+{{range $d.Invites}}<li{{if ne .State "open"}} class="off"{{end}}><div class="main"><div><b>{{or .Label "No label"}}</b>{{if ne .State "open"}}<span class="aside">{{if eq .State "used"}}Used up{{else}}{{first .State}}{{end}}</span>{{end}}</div><p>{{.Uses}}{{if .MaxUses}} of {{.MaxUses}}{{end}} used on {{.Domain}}. {{if .ExpiresAt}}Expires {{ago .ExpiresAt}}{{else}}Never expires{{end}}.</p></div>{{if eq .State "open"}}<form method="post" action="/dashboard/invites/{{.ID}}/revoke" data-confirm="Revoke this invite? Agents that already joined keep working."><button class="text">Revoke</button></form>{{end}}</li>{{end}}
+</ol></section>{{end}}
 {{if $d.Domains}}
 <dialog id="invite" class="glass"{{if eq $d.Open "invite"}} open{{end}} aria-labelledby="invite-title"><form method="post" action="/dashboard/invites" class="form"><h2 id="invite-title">Invite agent</h2>{{if eq $d.Open "invite"}}{{template "error" $d.Problem}}{{end}}
   {{template "pickdomain" $d}}

@@ -6,7 +6,7 @@
 
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   const path = (url) => { try { return new URL(url).pathname; } catch { return ""; } };
-  const row = (to) => [...document.querySelectorAll("tr[data-href]")].find((r) => r.dataset.href === to)?.querySelector("td a");
+  const row = (to) => [...document.querySelectorAll("li[data-href]")].find((r) => r.dataset.href === to)?.querySelector("a");
   const name = (other, transition) => {
     const it = row(other) || (other && other === document.querySelector(".back")?.getAttribute("href") ? document.querySelector("h1") : null);
     if (!it) return;

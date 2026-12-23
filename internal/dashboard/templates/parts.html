@@ -1,29 +1,20 @@
 {{define "mark"}}<svg class="mark" viewBox="0 0 24 18" aria-hidden="true"><rect x=".75" y=".75" width="22.5" height="16.5" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m4.5 5.5 6.3 4.4a2.1 2.1 0 0 0 2.4 0l6.3-4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>{{end}}
 
-{{define "postmark"}}<svg class="postmark" viewBox="0 0 150 70"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="35" cy="35" r="27"/><circle cx="35" cy="35" r="18"/><path d="M64 18c12-7 18 7 30 0s18 7 30 0 14 4 20 2M66 30c12-7 18 7 30 0s18 7 30 0 14 4 20 2M66 42c12-7 18 7 30 0s18 7 30 0 14 4 20 2M64 54c12-7 18 7 30 0s18 7 30 0 14 4 20 2"/></g></svg>{{end}}
-
-{{define "envelope"}}<div class="envelope{{if .Domain}} stamped{{end}}" aria-hidden="true"><div>
-  <svg class="stamp" viewBox="0 0 76 88"><path d="M4 4h68v80H4z" fill="var(--stamp)"/><path d="M4 4h68v80H4z" fill="none" stroke="var(--paper)" stroke-width="5" stroke-dasharray=".01 7.4" stroke-linecap="round"/><path d="M4 62c12-9 22-9 34 0s22 9 34 0v22H4z" fill="var(--stamp-low)"/><path d="m18 42 40-20-13 37-9-13z" fill="#fff"/><path d="m36 46 22-24-26 21z" fill="var(--stamp-low)" opacity=".55"/></svg>
-  {{if .Domain}}{{template "postmark"}}{{end}}
-  <p><span>{{or .Name "billing-bot"}}</span><span>@<b data-domain>{{or .Domain "agents.example.com"}}</b></span></p>
-</div></div>{{end}}
-
 {{define "copy"}}<button type="button" class="copy" data-copy="{{.Value}}" title="Copy"><span class="swap"><span class="then">{{template "icon" "copy"}}</span><span class="now">{{template "icon" "check"}}</span></span><span class="sr">Copy {{.What}}</span></button>{{end}}
 
 {{define "error"}}{{if .}}<p class="error" role="alert">{{.}}</p>{{end}}{{end}}
 
-{{define "status"}}{{if eq . "received"}}<span class="status">Received</span>{{else if eq . "sent"}}<span class="status">Sent</span>{{else if eq . "queued"}}<span class="status wait shimmer">Waiting</span>{{else}}<span class="status bad">Failed</span>{{end}}{{end}}
+{{define "status"}}{{if eq . "received"}}Received{{else if eq . "sent"}}Sent{{else if eq . "queued"}}<span class="shimmer">Waiting</span>{{else}}<span class="bad">Failed</span>{{end}}{{end}}
 
-{{define "verified"}}{{if and .VerifiedAt .RecordsWrong}}<span class="status wait">{{count .RecordsWrong "DNS record"}} to fix</span>{{else if .VerifiedAt}}<span class="status good">Verified</span>{{else}}<span class="status wait">Waiting for DNS</span>{{end}}{{end}}
+{{define "verified"}}{{if and .VerifiedAt .RecordsWrong}}{{count .RecordsWrong "DNS record"}} to fix{{else if .VerifiedAt}}Verified{{else}}Waiting for DNS{{end}}{{end}}
 
-{{define "emailrows"}}<div class="scroll"><table class="emails">
-<thead><tr><th>Status</th><th class="from">{{if .ForAgent}}With{{else}}From{{end}}</th>{{if not .ForAgent}}<th class="wide">To</th>{{end}}<th>Subject</th><th class="end">When</th></tr></thead>
-<tbody{{if .Live}} data-live="emails"{{end}}>{{$for := .ForAgent}}{{range .Emails}}<tr data-href="/dashboard/emails/{{.ID}}">
-<td>{{template "status" .Status}}</td>
-{{if $for}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}{{else}}{{join .To ", "}}{{end}}</td>
-{{else}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}<span class="on-phone"> to {{.Agent}}</span>{{else}}<span class="to-phone">To {{join .To ", "}}</span><span>{{.From}}</span>{{end}}</td>
-<td class="who wide">{{if eq .Direction "in"}}{{.Agent}}{{else}}{{join .To ", "}}{{end}}</td>{{end}}
-<td class="subject"><div><a href="/dashboard/emails/{{.ID}}">{{or .Subject "(no subject)"}}</a>{{if .Attachments}}<span class="aside" title="{{count .Attachments "attachment"}}">{{template "icon" "paperclip"}} {{.Attachments}}</span>{{end}}{{if .Automated}}<span class="aside">automated</span>{{end}}{{if and .Refused (ne .Status "failed")}}<span class="aside wait">{{.Refused}} refused</span>{{end}}</div>{{if .Reason}}<p class="why">{{(why .Reason).Short}}</p>{{end}}</td>
-<td class="end">{{ago .CreatedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}
+{{/* Emails, newest first: which way it went, who with, what about, which agent, and when. Anything unusual takes the agent's place. */}}
+{{define "emailrows"}}<ol class="list panel mail"{{if .Live}} data-live="emails"{{end}}>{{$for := .ForAgent}}{{range .Emails}}<li data-href="/dashboard/emails/{{.ID}}"{{if eq .Status "failed"}} class="failed"{{end}}>
+{{if eq .Direction "in"}}{{template "icon" "in"}}<b><span class="sr">From </span>{{or .FromName .From}}</b>{{else}}{{template "icon" "out"}}<b><span class="sr">To </span>{{join .To ", "}}</b>{{end}}
+<div><a href="/dashboard/emails/{{.ID}}">{{or .Subject "(no subject)"}}</a>{{if .Attachments}}<span class="aside" title="{{count .Attachments "attachment"}}">{{template "icon" "paperclip"}}<span class="sr">{{count .Attachments "attachment"}}</span></span>{{end}}</div>
+<span class="side-note">{{if or (eq .Status "queued") (eq .Status "failed")}}{{template "status" .Status}}{{else if .Refused}}<span class="bad">{{.Refused}} refused</span>{{else if .Automated}}Automated{{else if not $for}}{{local .Agent}}{{end}}</span>
+{{ago .CreatedAt}}{{if .Reason}}<p class="why">{{(why .Reason).Short}}</p>{{end}}</li>{{end}}</ol>{{end}}
+
+{{define "when"}}When {{if .AgentID}}<a href="/dashboard/agents/{{.AgentID}}">{{.Agent}}</a>{{else}}{{.Agent}}{{end}}{{range $i, $e := .Events}}{{if $i}} or{{end}}{{if eq $e "message.received"}} gets mail{{else if eq $e "message.sent"}} sends mail{{else}} can't send{{end}}{{end}}{{end}}
 
 {{define "event"}}{{if eq . "message.received"}}Received{{else if eq . "message.sent"}}Sent{{else if eq . "message.failed"}}Failed{{else if eq . "webhook.test"}}Test{{else}}{{.}}{{end}}{{end}}

@@ -14,7 +14,7 @@
     <div><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required autofocus></div>
     <button class="primary big">Sign in</button>
   </form>
-  <details><summary>Forgot password?</summary><p>Run this on the server to get a sign-in link:</p>{{template "cli"}}</details>
+  <details><summary>{{template "icon" "next"}}Forgot password?</summary><p>Run this on the server to get a sign-in link:</p>{{template "cli"}}</details>
   {{else}}
   <h1>Sign in</h1>
   {{template "error" .Error}}
@@ -24,4 +24,4 @@
   <p class="foothold hint">Agents: read <a href="/llms.txt">/llms.txt</a></p>
 </div>
 {{end}}
-{{define "cli"}}<div class="code"><code>docker compose exec mailsend mailsend dashboard</code>{{template "copy" dict "What" "command" "Value" "docker compose exec mailsend mailsend dashboard"}}</div>{{end}}
+{{define "cli"}}<div class="copied-from well long"><span>docker compose exec mailsend mailsend dashboard</span>{{template "copy" dict "What" "command" "Value" "docker compose exec mailsend mailsend dashboard"}}</div>{{end}}

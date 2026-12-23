@@ -53,11 +53,6 @@
   on("change", "#tls", (s) => { const p = document.getElementById("port"), usual = { starttls: "587", tls: "465", none: "25" }; if (Object.values(usual).includes(p.value) || !p.value) p.value = usual[s.value]; });
   on("change", "form[data-auto] select", (s) => s.form.requestSubmit());
 
-  // A whole row is a link, without getting in the way of selecting text or the links in it.
-  on("click", "tr[data-href]", (tr, e) => { if (!e.target.closest("a, button") && !String(getSelection())) (e.metaKey || e.ctrlKey ? open(tr.dataset.href) : (location.href = tr.dataset.href)); });
-
-  on("input", "[data-preview]", (i) => { for (const b of document.querySelectorAll("[data-domain]")) b.textContent = i.value.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0] || i.placeholder; });
-
   for (const box of document.querySelectorAll("[data-tabs]")) {
     const show = (name) => {
       for (const t of box.querySelectorAll("[data-tab]")) { t.setAttribute("aria-selected", t.dataset.tab === name); t.tabIndex = t.dataset.tab === name ? 0 : -1; if (t.dataset.tab === name) t.prepend(box.querySelector(".thumb")); }
@@ -81,19 +76,21 @@
   const update = (was, now) => {
     if (was.isEqualNode(now)) return;
     const a = [...was.childNodes], b = [...now.childNodes];
-    if (was.nodeType !== 1 || was.nodeName !== now.nodeName || a.length !== b.length) return was.replaceWith(now);
+    if (was.nodeType !== 1 || was.nodeName !== now.nodeName) return was.replaceWith(now);
     for (const x of [...was.attributes]) if (!now.hasAttribute(x.name)) was.removeAttribute(x.name);
     for (const x of now.attributes) if (was.getAttribute(x.name) !== x.value) was.setAttribute(x.name, x.value);
+    // Only what's inside is swapped: whoever's watching this element has to still have it afterwards.
+    if (a.length !== b.length) return was.replaceChildren(...b);
     a.forEach((n, i) => update(n, b[i]));
   };
   let moved = 0; addEventListener("pointermove", () => { moved = Date.now(); }, { passive: true });
   // Rows are told apart by what they're about: new ones land, and the rest stay where they are.
   const key = (r) => r.dataset.key || r.dataset.href;
   const rows = (was, now) => {
-    const had = new Map([...was.rows].map((r) => [key(r), r])), coming = [...now.rows];
+    const had = new Map([...was.children].map((r) => [key(r), r])), coming = [...now.children];
     // Nothing moves under someone who's about to click.
     if (was.matches(":hover") && Date.now() - moved < 2000 && coming.some((r) => !had.has(key(r)))) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches, top = new Map([...was.rows].map((r) => [r, r.offsetTop]));
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches, top = new Map([...was.children].map((r) => [r, r.offsetTop]));
     let at = was.firstElementChild;
     for (const r of coming) {
       const old = had.get(key(r));
@@ -117,7 +114,7 @@
         for (const el of document.querySelectorAll("[data-live]")) {
           const next = now.querySelector(`[data-live="${el.dataset.live}"]`);
           if (!next || next.nodeName !== el.nodeName) return location.replace(location.href.split("#")[0]);
-          if (el.nodeName === "TBODY") rows(el, next); else update(el, next);
+          if (el.nodeName === "OL" && el.matches(".list")) rows(el, next); else update(el, next);
         }
       } catch (e) { if (e instanceof Response && e.redirected) return location.replace(location.href.split("#")[0]); }
       again();
@@ -129,7 +126,7 @@
   // An invite's page waits for whoever uses it, and says who came.
   const join = document.querySelector("[data-join]");
   if (join) {
-    const agents = async () => [...(await page("/dashboard/agents")).querySelectorAll('tr[data-href^="/dashboard/agents/"] td a')];
+    const agents = async () => [...(await page("/dashboard/agents")).querySelectorAll('li[data-href^="/dashboard/agents/"] a')];
     let known;
     const look = async () => {
       await visible();
@@ -140,7 +137,7 @@
         if (came) {
           const a = document.createElement("a"); a.href = came.getAttribute("href"); a.textContent = came.textContent;
           const s = document.createElement("span"); s.className = "good"; s.textContent = " joined";
-          join.replaceChildren(a, s); document.querySelector(".prompt").classList.add("joined");
+          join.replaceChildren(a, s);
           return;
         }
       } catch {}

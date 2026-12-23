@@ -193,8 +193,13 @@ func (d *Dashboard) records(r *http.Request, dom store.Domain, check bool) (rs [
 				out.Host = "@"
 			}
 		}
+		// The heading says what a record does. Advice goes with the value.
+		out.Why, out.Hint, _ = strings.Cut(rec.Why, ". ")
+		if out.Hint != "" {
+			out.Hint += "."
+		}
 		if relay.Enabled() && providerOf(relay) == "other" && strings.HasPrefix(rec.Value, "v=spf1") {
-			out.Hint = "Add your sending service's own include too. This one only covers this server."
+			out.Hint += " Add your sending service's own include too: this one only covers this server."
 		}
 		if rec.Type == "MX" {
 			out.Priority, out.Value, _ = strings.Cut(rec.Value, " ")
