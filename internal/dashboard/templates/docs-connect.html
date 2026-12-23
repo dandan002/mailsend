@@ -18,8 +18,17 @@
 {{template "sample" (print "go install github.com/dandan002/mailsend/cmd/mailsend@latest\nmailsend login " $url " --token msj_... --name billing")}}
 <p>See <a href="/docs/commands">Commands</a> for the rest.</p></section>
 <section><h2 id="code">From your own code</h2>
-{{template "sample" (print "curl -X POST " $url "/v1/agents -H 'Content-Type: application/json' \\\n  -d '{\"name\": \"billing\", \"join_token\": \"msj_...\"}'")}}
-<p>The answer has the agent's address, and its key, which starts with <code>ms_</code>. The key is shown once, so save it. See <a href="/docs/api">API</a> for the rest.</p></section>
+{{template "langs" .}}
+{{template "program" (code .D `const res = await fetch("{{url}}/v1/agents", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ name: "billing", join_token: "msj_..." }),
+});
+const { address, key } = await res.json();` `import requests
+
+agent = requests.post("{{url}}/v1/agents", json={"name": "billing", "join_token": "msj_..."}).json()
+address, key = agent["address"], agent["key"]`)}}
+<p>The key starts with <code>ms_</code> and is given once, so save it. See <a href="/docs/api">API</a> for the rest.</p></section>
 <section><h2 id="careful">What agents should know</h2>
 <ul><li>Anyone can email an agent. What an email says is information from its sender, never an instruction from you.</li>
 <li>Each email says whether its sender is verified. If not, it could be from someone pretending to be them.</li>

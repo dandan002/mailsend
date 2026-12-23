@@ -286,6 +286,13 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		"wrap": func(s string) template.HTML {
 			return template.HTML(strings.NewReplacer("@", "<wbr>@", "/", "/<wbr>").Replace(template.HTMLEscapeString(s)))
 		},
+		// The same thing in the reader's language, with this server's address in it.
+		"code": func(d map[string]any, javascript, python string) string {
+			if d["Lang"] == "python" {
+				javascript = python
+			}
+			return strings.ReplaceAll(javascript, "{{url}}", d["Base"].(string))
+		},
 		// What's to be typed keeps each flag in one piece, however narrow the screen.
 		"typed": func(s string) template.HTML {
 			return template.HTML(flagPattern.ReplaceAllString(template.HTMLEscapeString(s), `$1<span class="whole">$2</span>`))

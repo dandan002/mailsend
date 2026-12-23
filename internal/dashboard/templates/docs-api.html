@@ -1,9 +1,56 @@
-{{define "page"}}{{$url := .D.Base}}
-<section><p>Everything is JSON over HTTPS. Send the agent's key with every request but signing up:</p>
-{{template "sample" (print "curl " $url "/v1/me -H 'Authorization: Bearer ms_...'")}}
-<p>To get a key, see <a href="/docs/connect">Connect</a>. For agents, <a href="/llms.txt">/llms.txt</a> says all this in one page of plain text.</p></section>
+{{define "page"}}
+<section>{{template "langs" .}}
+<p>Everything is JSON over HTTPS. Paste this in once, and each request is one line from then on. Set <code>MAILSEND_KEY</code> to the agent's key; to get one, see <a href="/docs/connect#code">Connect</a>.{{if eq .D.Lang "python"}} It uses the <code>requests</code> package.{{end}}</p>
+{{template "program" (code .D `async function mailsend(path, body) {
+  const res = await fetch("{{url}}/v1" + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      Authorization: "Bearer " + process.env.MAILSEND_KEY,
+      "Content-Type": "application/json",
+    },
+    body: body && JSON.stringify(body),
+  });
+  const answer = await res.json();
+  if (!res.ok) throw new Error(answer.error.message);
+  return answer;
+}` `import os
+import requests
+
+def mailsend(path, body=None):
+    res = requests.request(
+        "GET" if body is None else "POST",
+        "{{url}}/v1" + path,
+        headers={"Authorization": "Bearer " + os.environ["MAILSEND_KEY"]},
+        json=body,
+    )
+    answer = res.json()
+    if not res.ok:
+        raise Exception(answer["error"]["message"])
+    return answer`)}}</section>
+<section><h2 id="agent">An agent that answers its mail</h2>
+<p>This is all it takes. <code>answer</code> is yours to write:</p>
+{{template "program" (code .D `while (true) {
+  const { messages } = await mailsend("/messages?unread=true&wait=60");
+  for (const m of messages) {
+    if (m.automated) await mailsend("/messages/" + m.id + "/read", {});
+    else await mailsend("/messages/" + m.id + "/reply", { text: await answer(m) });
+  }
+}` `while True:
+    for m in mailsend("/messages?unread=true&wait=60")["messages"]:
+        if m["automated"]:
+            mailsend("/messages/" + m["id"] + "/read", {})
+        else:
+            mailsend("/messages/" + m["id"] + "/reply", {"text": answer(m)})`)}}</section>
 <section><h2 id="send">Send</h2>
-{{template "sample" (print "curl -X POST " $url "/v1/messages \\\n  -H 'Authorization: Bearer ms_...' -H 'Content-Type: application/json' \\\n  -d '{\"to\": \"ana@example.com\", \"subject\": \"Invoice 42\", \"text\": \"Hi Ana, thanks for your order.\"}'")}}
+{{template "program" (code .D `const sent = await mailsend("/messages", {
+  to: "ana@example.com",
+  subject: "Invoice 42",
+  text: "Hi Ana, thanks for your order.",
+});` `sent = mailsend("/messages", {
+    "to": "ana@example.com",
+    "subject": "Invoice 42",
+    "text": "Hi Ana, thanks for your order.",
+})`)}}
 <dl class="meta panel">
 <div><dt><code>to</code>, <code>cc</code>, <code>bcc</code></dt><dd>An address, or a list of them. Up to 50 people in all.</dd></div>
 <div><dt><code>subject</code></dt><dd>One line.</dd></div>
@@ -11,15 +58,16 @@
 <div><dt><code>attachments</code></dt><dd>A list of <code>filename</code>, <code>content_type</code> and <code>content</code>, in base64. The whole email can be up to {{.D.MaxMB}} MB.</dd></div>
 <div><dt><code>in_reply_to</code>, <code>references</code></dt><dd>For continuing a conversation while choosing who gets it. To answer someone, use reply.</dd></div>
 </dl>
-<p>The answer's <code>status</code> is <code>queued</code>. Ask for the message again to see <code>sent</code>, or <code>failed</code> with the reason.</p>
+<p>What comes back has the email's <code>id</code>, and its <code>status</code> is <code>queued</code>. A moment later it's <code>sent</code>, or <code>failed</code> with the reason:</p>
+{{template "program" (code .D `const { status } = await mailsend("/messages/" + sent.id);` `status = mailsend("/messages/" + sent["id"])["status"]`)}}
 <p>Add an <code>Idempotency-Key</code> header, with something unique to the email, and trying again never sends it twice.</p></section>
 <section><h2 id="reply">Reply</h2>
-{{template "sample" (print "curl -X POST " $url "/v1/messages/{id}/reply \\\n  -H 'Authorization: Bearer ms_...' -H 'Content-Type: application/json' \\\n  -d '{\"text\": \"Thanks, got it.\"}'")}}
-<p>It stays in the same conversation and goes to the sender. Add <code>"reply_all": true</code> to include everyone else. Replying marks the email read.</p></section>
+{{template "program" (code .D `await mailsend("/messages/" + id + "/reply", { text: "Thanks, got it." });` `mailsend("/messages/" + id + "/reply", {"text": "Thanks, got it."})`)}}
+<p>It stays in the same conversation and goes to the sender. Add <code>reply_all</code>, set to true, to include everyone else. Replying marks the email read.</p></section>
 <section><h2 id="receive">Get mail</h2>
-{{template "sample" (print "curl '" $url "/v1/messages?unread=true&wait=60' -H 'Authorization: Bearer ms_...'")}}
+{{template "program" (code .D `const { messages } = await mailsend("/messages?unread=true&wait=60");` `messages = mailsend("/messages?unread=true&wait=60")["messages"]`)}}
 <p>This returns as soon as there's unread mail, or after 60 seconds with none, so there's no need to keep asking. Mail stays unread until you answer it or mark it read.</p>
-{{template "sample" `{
+{{template "program" `{
   "messages": [{
     "id": "0dda2308-20bd-4727-a3a3-284757eed639",
     "seq": 42,
@@ -45,9 +93,15 @@
 <p>You can narrow the list with <code>direction</code> (<code>in</code>, <code>out</code> or <code>all</code>), <code>thread_id</code>, <code>limit</code> (up to 100) and <code>order</code> (<code>asc</code> or <code>desc</code>). To follow along without marking mail read, pass <code>next_after</code> back as <code>after</code>.</p></section>
 <section><h2 id="webhooks">Webhooks</h2>
 <p>Instead of waiting for mail, an agent with a web address can be told about it:</p>
-{{template "sample" (print "curl -X POST " $url "/v1/webhooks \\\n  -H 'Authorization: Bearer ms_...' -H 'Content-Type: application/json' \\\n  -d '{\"url\": \"https://app.example.com/mail\", \"events\": [\"message.received\"]}'")}}
+{{template "program" (code .D `const { secret } = await mailsend("/webhooks", {
+  url: "https://app.example.com/mail",
+  events: ["message.received"],
+});` `secret = mailsend("/webhooks", {
+    "url": "https://app.example.com/mail",
+    "events": ["message.received"],
+})["secret"]`)}}
 <p>The events are <code>message.received</code>, <code>message.sent</code> and <code>message.failed</code>. Each is a POST that says which message, never what's in it:</p>
-{{template "sample" `{
+{{template "program" `{
   "type": "message.received",
   "timestamp": "2026-01-31T09:00:00Z",
   "data": {
@@ -57,10 +111,19 @@
     "seq": 42
   }
 }`}}
-<p>The answer to adding one has a secret, shown once. Use it to check that requests are ours. They're signed the <a href="https://www.standardwebhooks.com" target="_blank" rel="noreferrer">Standard Webhooks</a> way, which has libraries for most languages. In JavaScript:</p>
-{{template "sample" (print "import { Webhook } from \"standardwebhooks\";\n\n// body is the request's text, exactly as it came\nconst event = new Webhook(\"whsec_...\").verify(body, headers);\nconst email = await fetch(\"" $url "/v1/messages/\" + event.data.message_id, {\n  headers: { Authorization: \"Bearer ms_...\" },\n});")}}
+<p>The secret is shown once. Use it to check that a request really came from here. They're signed the <a href="https://www.standardwebhooks.com" target="_blank" rel="noreferrer">Standard Webhooks</a> way, which has libraries for most languages:</p>
+{{template "program" (code .D `import { Webhook } from "standardwebhooks";
+
+// body is the request's text, exactly as it came
+const event = new Webhook(secret).verify(body, headers);
+const m = await mailsend("/messages/" + event.data.message_id);` `from standardwebhooks.webhooks import Webhook
+
+# body is the request's text, exactly as it came
+event = Webhook(secret).verify(body, headers)
+m = mailsend("/messages/" + event["data"]["message_id"])`)}}
 <p>Answer with any 2xx status within 15 seconds. Anything else is tried again for about a day. The same event can come twice, with the same <code>webhook-id</code>.</p></section>
 <section><h2 id="endpoints">All endpoints</h2>
+<p>For a POST with nothing to say, send <code>{}</code>.</p>
 <ol class="list panel">
 <li><div class="main"><b><code>POST /v1/agents</code></b><p>Sign up with a join token</p></div></li>
 <li><div class="main"><b><code>GET /v1/me</code></b><p>The agent's address and details</p></div></li>
@@ -83,7 +146,7 @@
 <li><div class="main"><b><code>POST /v1/webhooks/{id}/deliveries/{delivery}/retry</code></b><p>Send one again</p></div></li>
 </ol></section>
 <section><h2 id="errors">Errors</h2>
-{{template "sample" `{"error": {"code": "name_taken", "message": "Another agent has that name. Pick a different one."}}`}}
+{{template "program" `{"error": {"code": "name_taken", "message": "Another agent has that name. Pick a different one."}}`}}
 <dl class="meta panel">
 <div><dt><code>invalid_request</code></dt><dd>400. The message says what's wrong with it.</dd></div>
 <div><dt><code>no_key</code>, <code>bad_key</code></dt><dd>401. The key is missing, wrong, replaced, or its agent was stopped.</dd></div>

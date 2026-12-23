@@ -21,6 +21,10 @@ var docPages = []docPage{
 	{"run", "Run", "Running it", "/docs/run"},
 }
 
+type docLang struct{ ID, Name string }
+
+var docLangs = []docLang{{"javascript", "JavaScript"}, {"python", "Python"}}
+
 // passage is a stretch of help: something to read, or something to type.
 type passage struct {
 	Code bool
@@ -38,12 +42,23 @@ func (d *Dashboard) docs(w http.ResponseWriter, r *http.Request) error {
 	if i < 0 {
 		return store.ErrNotFound
 	}
+	// The language someone picks is kept, so each page is in it.
+	lang := r.URL.Query().Get("lang")
+	known := func(l docLang) bool { return l.ID == lang }
+	if slices.ContainsFunc(docLangs, known) {
+		http.SetCookie(w, &http.Cookie{Name: "lang", Value: lang, Path: "/docs", MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	} else if c, err := r.Cookie("lang"); err == nil {
+		lang = c.Value
+	}
+	if !slices.ContainsFunc(docLangs, known) {
+		lang = docLangs[0].ID
+	}
 	var commands []docCommand
 	for _, c := range cli.Docs() {
 		commands = append(commands, docCommand{c, passages(strings.ReplaceAll(c.More, "https://mail.example.com", d.cfg.BaseURL))})
 	}
 	return d.render(w, r, http.StatusOK, "docs-"+id, view{Nav: id, Title: docPages[i].Title, Docs: docPages, D: map[string]any{
-		"Base": d.cfg.BaseURL, "Commands": commands, "MaxMB": d.cfg.MaxMessageBytes >> 20, "PerHour": d.cfg.SendsPerHour, "PerThread": d.cfg.SendsPerThreadHour,
+		"Base": d.cfg.BaseURL, "Lang": lang, "Langs": docLangs, "Commands": commands, "MaxMB": d.cfg.MaxMessageBytes >> 20, "PerHour": d.cfg.SendsPerHour, "PerThread": d.cfg.SendsPerThreadHour,
 	}})
 }
 

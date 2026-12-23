@@ -21,5 +21,8 @@
 
 {{/* Something to type, with a button that copies it. */}}
 {{define "sample"}}<div class="panel sample copied-from"><span>{{typed .}}</span>{{template "copy" dict "What" "it" "Value" .}}</div>{{end}}
+{{/* The same for code, whose lines stay lines: it scrolls sideways instead. */}}
+{{define "program"}}<div class="panel sample program copied-from"><span tabindex="0">{{.}}</span>{{template "copy" dict "What" "it" "Value" .}}</div>{{end}}
 {{define "snippet"}}<div class="snippet copied-from"><span>{{typed .}}</span>{{template "copy" dict "What" "it" "Value" .}}</div>{{end}}
+{{define "langs"}}<div class="tabs" role="group" aria-label="Language">{{range .D.Langs}}<a href="?lang={{.ID}}"{{if eq .ID $.D.Lang}} aria-current="true"><i class="thumb"></i>{{else}}>{{end}}<span>{{.Name}}</span></a>{{end}}</div>{{end}}
 {{define "nextpage"}}<section><ol class="list panel"><li><div class="main"><a href="{{.To}}">{{.Name}}</a><p>{{.About}}</p></div>{{template "icon" "next"}}</li></ol></section>{{end}}
