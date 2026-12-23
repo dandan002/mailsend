@@ -6,15 +6,6 @@
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (zone && !document.cookie.includes(`tz=${encodeURIComponent(zone)}`)) document.cookie = `tz=${encodeURIComponent(zone)}; path=/dashboard; max-age=31536000; samesite=lax`;
 
-  // On a phone the menu scrolls sideways; start with where we are in view.
-  // It fades at the edge while there's more that way.
-  const menu = document.querySelector("nav[aria-label=Dashboard]"), here = menu?.querySelector("[aria-current=page]");
-  if (menu) {
-    const more = () => menu.classList.toggle("more", menu.scrollLeft + menu.clientWidth < menu.scrollWidth - 8);
-    if (here && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = here.offsetLeft - menu.clientWidth / 2 + here.offsetWidth / 2;
-    menu.addEventListener("scroll", more, { passive: true }); addEventListener("resize", more); more();
-  }
-
   const say = (text) => { const s = document.getElementById("said"); if (s) { s.textContent = ""; setTimeout(() => (s.textContent = text), 50); } };
 
   // A note is said once: not again when the page is reloaded.

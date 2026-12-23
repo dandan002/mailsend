@@ -1,6 +1,6 @@
 {{define "page"}}{{$d := .D}}{{$m := $d.M}}
-<a class="back" href="/dashboard/emails">{{template "icon" "back"}}Emails</a>
-<div class="head"><div><h1>{{.Title}}</h1><p class="lead" data-live="status"{{if eq $m.Status "queued"}} data-wait{{end}}>{{template "status" $m.Status}} {{if $m.SentAt}}{{at $m.SentAt}}{{else}}{{at $m.CreatedAt}}{{end}}</p></div><div class="actions"><a class="button" href="/dashboard/emails/{{$m.ID}}/raw">{{template "icon" "download"}}Download</a></div></div>
+<div class="top"><a class="back" href="/dashboard/emails">{{template "icon" "back"}}Emails</a><div class="actions"><a class="button" href="/dashboard/emails/{{$m.ID}}/raw">{{template "icon" "download"}}Download</a></div></div>
+<div class="title"><h1>{{.Title}}</h1><p class="lead" data-live="status"{{if eq $m.Status "queued"}} data-wait{{end}}>{{template "status" $m.Status}} {{if $m.SentAt}}{{at $m.SentAt}}{{else}}{{at $m.CreatedAt}}{{end}}</p></div>
 <div class="stack trouble" data-live="trouble">{{- if or $m.Refused $m.Error}}
 {{range $m.Refused}}{{with why .}}<div class="error">{{if .To}}<b>{{.To}}:</b> {{end}}{{.Text}}<code>{{.Raw}}</code></div>{{end}}{{end}}
 {{if $m.Error}}<div class="error later">{{if eq $m.Status "queued"}}Not sent yet. Trying again soon.{{else}}Not sent.{{end}}<code>{{$m.Error}}</code></div>{{end}}

@@ -1,10 +1,10 @@
 {{define "page"}}{{$d := .D}}
-<div class="head"><h1>Domains</h1>{{if $d.Domains}}<div class="actions"><button class="primary" data-open="add">{{template "icon" "plus"}}Add domain</button></div>{{end}}</div>
+<div class="top"><h1>Domains</h1>{{if $d.Domains}}<div class="actions"><button class="primary" data-open="add">{{template "icon" "plus"}}Add domain</button></div>{{end}}</div>
 {{if $d.Domains}}
 <div class="scroll"><table><thead><tr><th>Domain</th><th>Status</th><th class="end">Agents</th></tr></thead><tbody>
 {{range $d.Domains}}<tr data-href="/dashboard/domains/{{.ID}}"><td><a href="/dashboard/domains/{{.ID}}">{{.Name}}</a></td><td>{{template "verified" .}}</td><td class="end">{{num (index $d.Agents .ID)}}</td></tr>{{end}}
 </tbody></table></div>
-<dialog id="add"{{if $d.Problem}} open{{end}} aria-labelledby="add-title"><form method="post" action="/dashboard/domains" class="form"><h2 id="add-title">Add domain</h2>{{template "adddomain" $d}}<div class="actions"><button class="primary">Add domain</button><button type="button" class="quiet" data-close>Cancel</button></div></form></dialog>
+<dialog id="add" class="glass"{{if $d.Problem}} open{{end}} aria-labelledby="add-title"><form method="post" action="/dashboard/domains" class="form"><h2 id="add-title">Add domain</h2>{{template "adddomain" $d}}<div class="actions"><button class="primary">Add domain</button><button type="button" class="quiet" data-close>Cancel</button></div></form></dialog>
 {{else}}
 <div class="empty wide">{{template "envelope" dict}}<form method="post" action="/dashboard/domains" class="form">{{template "adddomain" $d}}<div class="actions"><button class="primary">Add domain</button></div></form></div>
 {{end}}

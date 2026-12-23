@@ -1,5 +1,5 @@
 {{define "page"}}{{$d := .D}}
-<div class="head"><h1>Settings</h1></div>
+<div class="top"><h1>Settings</h1></div>
 <div class="stack settings">
 <section class="block split"><h2>Password</h2><div>{{if not $d.HasPassword}}<p>Not set. Without one, you need a new sign-in link each time.</p>{{end}}<a class="button{{if not $d.HasPassword}} primary{{end}}" href="/dashboard/password">{{if $d.HasPassword}}Change{{else}}Set{{end}} password</a></div></section>
 <section class="block split"><h2>Endpoints</h2><div><dl class="facts">

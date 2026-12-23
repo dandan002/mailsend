@@ -1,5 +1,5 @@
 {{define "page"}}{{$d := .D}}{{$f := $d.F}}
-<div class="head"><h1>Emails</h1></div>
+<div class="top"><h1>Emails</h1></div>
 <div class="toolbar">
   <div class="tabs" role="group" aria-label="Direction"><a href="{{$d.AllTab}}"{{if not $f.Direction}} aria-current="true"{{end}}>{{if not $f.Direction}}<i class="thumb"></i>{{end}}<span>All</span></a><a href="{{$d.InTab}}"{{if eq $f.Direction "in"}} aria-current="true"{{end}}>{{if eq $f.Direction "in"}}<i class="thumb"></i>{{end}}<span>Received</span></a><a href="{{$d.OutTab}}"{{if eq $f.Direction "out"}} aria-current="true"{{end}}>{{if eq $f.Direction "out"}}<i class="thumb"></i>{{end}}<span>Sent</span></a></div>
   <form method="get" data-auto>{{if $f.Direction}}<input type="hidden" name="direction" value="{{$f.Direction}}">{{end}}

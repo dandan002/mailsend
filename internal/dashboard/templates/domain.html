@@ -1,7 +1,6 @@
 {{define "page"}}{{$d := .D}}{{$dom := $d.Domain}}
-{{if $d.SettingUp}}<a class="back" href="/dashboard">{{template "icon" "back"}}Setup</a>{{else}}<a class="back" href="/dashboard/domains">{{template "icon" "back"}}Domains</a>{{end}}
-<div class="head"><h1>{{$dom.Name}}</h1>
-<div class="actions">{{if not $d.Local}}<a class="button" href="/dashboard/domains/{{$dom.ID}}/zone">{{template "icon" "download"}}Download records</a>{{end}}{{if $dom.VerifiedAt}}<a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a>{{end}}</div></div>
+<div class="top">{{if $d.SettingUp}}<a class="back" href="/dashboard">{{template "icon" "back"}}Setup</a>{{else}}<a class="back" href="/dashboard/domains">{{template "icon" "back"}}Domains</a>{{end}}<div class="actions">{{if not $d.Local}}<a class="button" href="/dashboard/domains/{{$dom.ID}}/zone">{{template "icon" "download"}}Download records</a>{{end}}{{if $dom.VerifiedAt}}<a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a>{{end}}</div></div>
+<div class="title"><h1>{{$dom.Name}}</h1></div>
 {{if $d.Local}}<p>{{template "verified" $dom}}<span class="aside">No DNS needed on this machine</span></p>
 {{else}}
 {{if $d.Localhost}}<div class="bar"><div><h2>Running locally</h2><p>You don't need DNS on this machine.</p></div><form method="post" action="/dashboard/domains/{{$dom.ID}}/skip-dns"><button class="primary">Skip DNS</button></form></div>{{end}}
@@ -19,7 +18,7 @@
 <div class="records">
 {{range $n, $r := $d.Records}}{{$need := "recommended"}}{{if .Required}}{{$need = "required"}}{{else if eq .Type "MX"}}{{$need = "needed to receive"}}{{end}}<section class="{{.State}}">
   <header><span class="type">{{.Type}}</span><p>{{first .Why}}<span class="aside">{{$need}}</span></p>
-  <span class="state">{{template "icon" "check"}}<span>{{if eq .State "found"}}Found{{else if eq .State "different"}}Different{{else if eq .State "missing"}}Not found{{else}}Checking{{end}}</span></span></header>
+  <span class="state">{{template "icon" "tick"}}<span>{{if eq .State "found"}}Found{{else if eq .State "different"}}Different{{else if eq .State "missing"}}Not found{{else}}Checking{{end}}</span></span></header>
   <dl>
     <div><dt>Name</dt><dd><code>{{.Host}}{{if .Zone}}<span>.{{.Zone}}</span>{{end}}</code>{{template "copy" dict "What" (print .Type " name " .Host) "Value" .Host}}</dd>{{if and (not .Zone) $d.Checked (eq $n 0)}}<dd class="hint">Leave off the domain if your provider adds it.</dd>{{end}}</div>
     <div><dt>{{if eq .Type "MX"}}Mail server{{else}}Value{{end}}</dt><dd><code class="value">{{.Value}}</code>{{template "copy" dict "What" (print .Type " value for " .Host) "Value" .Value}}</dd>{{if .Hint}}<dd class="hint">{{.Hint}}</dd>{{end}}</div>

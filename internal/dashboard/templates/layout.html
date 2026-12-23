@@ -12,42 +12,50 @@
 <link rel="alternate" type="text/plain" href="/llms.txt" title="For agents">
 <script src="{{static "move.js"}}"></script>
 <script src="{{static "app.js"}}" defer></script>
+<script src="{{static "glass.js"}}" defer></script>
 </head>
 <body{{if not .SignedIn}} class="outside"{{end}}>
 <p class="sr" role="status" id="said"></p>
 {{- if .SignedIn}}
 <a class="skip" href="#main">Skip to content</a>
 <div class="app">
-  <header class="side">
+  <header class="side glass">
     <a class="brand" href="/dashboard">{{template "mark"}}mailsend</a>
     <nav aria-label="Dashboard">
       {{template "nav" dict "At" .Nav "ID" "overview" "Name" "Overview" "To" "/dashboard"}}
       {{template "nav" dict "At" .Nav "ID" "emails" "Name" "Emails" "To" "/dashboard/emails"}}
       {{template "nav" dict "At" .Nav "ID" "agents" "Name" "Agents" "To" "/dashboard/agents"}}
-      {{template "nav" dict "At" .Nav "ID" "webhooks" "Name" "Webhooks" "To" "/dashboard/webhooks"}}
-      <span class="gap" aria-hidden="true"></span>
-      {{template "nav" dict "At" .Nav "ID" "domains" "Name" "Domains" "To" "/dashboard/domains"}}
-      {{template "nav" dict "At" .Nav "ID" "sending" "Name" "Sending" "To" "/dashboard/sending"}}
-      {{template "nav" dict "At" .Nav "ID" "settings" "Name" "Settings" "To" "/dashboard/settings"}}
+      {{template "nav" dict "At" .Nav "ID" "webhooks" "Name" "Webhooks" "To" "/dashboard/webhooks" "Class" "rest"}}
+      {{template "nav" dict "At" .Nav "ID" "domains" "Name" "Domains" "To" "/dashboard/domains" "Class" "apart"}}
+      {{template "nav" dict "At" .Nav "ID" "sending" "Name" "Sending" "To" "/dashboard/sending" "Class" "rest"}}
+      {{template "nav" dict "At" .Nav "ID" "settings" "Name" "Settings" "To" "/dashboard/settings" "Class" "rest"}}
+      {{$rest := or (eq .Nav "webhooks") (eq .Nav "sending") (eq .Nav "settings")}}<button type="button" class="more" popovertarget="more"{{if $rest}} aria-current="true"{{end}}>{{if $rest}}<i class="here"></i>{{end}}{{template "icon" "more"}}<span>More</span></button>
     </nav>
     <div class="foot">
+      <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}<span>Docs</span></a>
+      <form method="post" action="/dashboard/logout"><button>{{template "icon" "logout"}}<span>Sign out</span></button></form>
       <p class="host">{{.Host}}</p>
-      <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}Docs</a>
-      <form method="post" action="/dashboard/logout"><button class="quiet">{{template "icon" "logout"}}Sign out</button></form>
     </div>
   </header>
+  <div id="more" popover class="menu glass">
+    <a href="/dashboard/webhooks">{{template "icon" "webhooks"}}Webhooks</a>
+    <a href="/dashboard/sending">{{template "icon" "sending"}}Sending</a>
+    <a href="/dashboard/settings">{{template "icon" "settings"}}Settings</a>
+    <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}Docs</a>
+    <form method="post" action="/dashboard/logout"><button>{{template "icon" "logout"}}Sign out</button></form>
+  </div>
   <main id="main" tabindex="-1">
     {{- if .Note}}<p class="note" role="status">{{.Note}}</p>{{end}}
     {{template "page" .}}
   </main>
 </div>
-<dialog id="sure" aria-labelledby="sure-title"><form method="dialog" class="form"><div class="ask"><h2 id="sure-title"></h2><p class="lead"></p></div><div class="actions"><button value="yes" class="danger"></button><button value="" class="quiet" autofocus>Cancel</button></div></form></dialog>
+<dialog id="sure" class="glass" aria-labelledby="sure-title"><form method="dialog" class="form"><div class="ask"><h2 id="sure-title"></h2><p class="lead"></p></div><div class="actions"><button value="yes" class="danger"></button><button value="" class="quiet" autofocus>Cancel</button></div></form></dialog>
 {{- else}}
 <main id="main" class="door">{{template "page" .}}</main>
 {{- end}}
 </body>
 </html>{{end}}
 
-{{define "nav"}}<a href="{{.To}}"{{if eq .At .ID}} aria-current="page"{{end}}>{{if eq .At .ID}}<i class="here"></i>{{end}}{{template "icon" .ID}}{{.Name}}</a>{{end}}
+{{define "nav"}}<a href="{{.To}}"{{with .Class}} class="{{.}}"{{end}}{{if eq .At .ID}} aria-current="page"><i class="here"></i>{{template "icon" (print .ID "-on")}}{{else}}>{{template "icon" .ID}}{{end}}<span>{{.Name}}</span></a>{{end}}
 
 {{define "records"}}{{end}}

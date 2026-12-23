@@ -1,11 +1,11 @@
 {{define "page"}}{{$d := .D}}
 {{if not $d.Finished}}
+<div class="top"><h1>Set up mailsend</h1></div>
 <div class="setup">
   <div>
-    <h1>Set up mailsend</h1>
     <ol class="steps"{{if not $d.Problem}} data-live="steps"{{end}}>
     {{range $i, $s := $d.Steps}}<li class="{{if .Done}}done{{else if .Now}}now{{end}}">
-      <span class="n" aria-hidden="true">{{if .Done}}{{template "icon" "check"}}{{else}}{{.Number}}{{end}}</span>
+      <span class="n" aria-hidden="true">{{if .Done}}{{template "icon" "tick"}}{{else}}{{.Number}}{{end}}</span>
       <div>
         <h2>{{.Title}}{{if .Done}}<span class="sr"> (done)</span>{{end}}</h2>
         {{if not .Done}}{{if .Text}}<p class="hint{{if .Waiting}} shimmer{{end}}">{{.Text}}</p>{{end}}
@@ -21,7 +21,7 @@
   {{if $d.Domain}}{{template "envelope" dict "Domain" $d.Domain.Name}}{{else}}{{template "envelope" dict}}{{end}}
 </div>
 {{else}}
-<div class="head"><h1>Overview</h1><div class="actions"><a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a></div></div>
+<div class="top"><h1>Overview</h1><div class="actions"><a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a></div></div>
 {{end}}
 {{range $d.Domains}}{{if and .VerifiedAt .RecordsWrong}}<div class="bar"><div><h2>{{.Name}} has {{count .RecordsWrong "DNS record"}} to fix</h2><p>Mail to or from it can fail until then.</p></div><a class="button" href="/dashboard/domains/{{.ID}}">View records</a></div>{{end}}{{end}}
 {{if $d.Bars}}
@@ -35,7 +35,7 @@
   </dl>
   <div class="chart" role="img" aria-label="Emails received and sent each day. The table below has the numbers.">
     <div class="grid" aria-hidden="true"><span>{{num $d.Top}}</span><span>{{num $d.Half}}</span><span>0</span></div>
-    <div class="bars" data-live="bars">{{range $i, $b := $d.Bars}}<div style="--i:{{$i}}"><span class="in" style="height:{{printf "%.1f" .In}}%"></span><span class="out" style="height:{{printf "%.1f" .Out}}%"></span><em class="tip"><b>{{.Date.Format "Mon 2 Jan"}}</b><span><i class="key in"></i>{{num .Received}} received</span><span><i class="key out"></i>{{num .Sent}} sent</span></em>{{if .Label}}<small>{{.Date.Format "2 Jan"}}</small>{{end}}</div>{{end}}</div>
+    <div class="bars" data-live="bars">{{range $i, $b := $d.Bars}}<div style="--i:{{$i}}"><span class="in" style="height:{{printf "%.1f" .In}}%"></span><span class="out" style="height:{{printf "%.1f" .Out}}%"></span><em class="tip glass"><b>{{.Date.Format "Mon 2 Jan"}}</b><span><i class="key in"></i>{{num .Received}} received</span><span><i class="key out"></i>{{num .Sent}} sent</span></em>{{if .Label}}<small>{{.Date.Format "2 Jan"}}</small>{{end}}</div>{{end}}</div>
   </div>
   <details><summary>View as table</summary><div class="scroll"><table><thead><tr><th>Day</th><th class="end">Received</th><th class="end">Sent</th></tr></thead><tbody>{{range $d.Bars}}<tr><td>{{.Date.Format "Mon 2 Jan"}}</td><td class="end">{{num .Received}}</td><td class="end">{{num .Sent}}</td></tr>{{end}}</tbody></table></div></details>
 </section>
