@@ -55,6 +55,8 @@ agent ──HTTPS──▶ API ─▶ write, sign ─▶ outbox ─────�
 - **Webhooks** are queued in the same transaction as the message they're about, so neither exists without the other, and
   tried again for about a day. They go only to public addresses, checked as each connection is made, so an agent that's
   been tricked can't use the server to reach the network it's on. Whoever runs it can lift that.
+- **When things overlap.** Workers can crash, or be so slow that another takes over. `spec/` models what happens then in
+  TLA+, and `internal/e2e/orderings_test.go` runs the real code through every order of the same small cases.
 - **Logs** never have addresses, subjects or bodies.
 
 ## HIPAA

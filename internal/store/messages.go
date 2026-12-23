@@ -104,7 +104,7 @@ func saveOne(ctx context.Context, tx pgx.Tx, m Inbound) error {
 		return err
 	}
 	refs := append(append([]string{}, p.References...), p.InReplyTo...)
-	threadID, err := threadFor(ctx, tx, a, p.InReplyTo, refs, p.Subject)
+	threadID, err := threadFor(ctx, tx, a, p.MessageID, p.InReplyTo, refs, p.Subject)
 	if err != nil {
 		return err
 	}
@@ -137,13 +137,18 @@ func saveAttachments(ctx context.Context, tx pgx.Tx, messageID string, list []me
 }
 
 // threadFor finds the conversation an email belongs to: the one with the email it answers, else with any it refers
-// to, else with one that refers to the same earlier mail (this agent may have been added midway). Never by subject.
-func threadFor(ctx context.Context, tx pgx.Tx, a Agent, parents, refs []string, subject string) (id string, err error) {
-	if len(refs) > 0 {
+// to, else with one that refers to the same earlier mail (this agent may have been added midway), or to this very email
+// (an answer to it got here first). Never by subject.
+func threadFor(ctx context.Context, tx pgx.Tx, a Agent, own string, parents, refs []string, subject string) (id string, err error) {
+	related := refs
+	if own != "" {
+		related = append(refs[:len(refs):len(refs)], own)
+	}
+	if len(related) > 0 {
 		err = tx.QueryRow(ctx, `select thread_id::text from messages
-			where agent_id = $1 and (message_id = any($3) or provider_id = any($5) or refs && $3)
+			where agent_id = $1 and (message_id = any($3) or provider_id = any($5) or refs && $6)
 			order by (message_id = any($2) or coalesce(provider_id = any($4), false)) desc, (message_id = any($3) or coalesce(provider_id = any($5), false)) desc, seq desc limit 1`,
-			a.ID, list(parents), refs, providerIDs(parents), providerIDs(refs)).Scan(&id)
+			a.ID, list(parents), list(refs), providerIDs(parents), providerIDs(refs), related).Scan(&id)
 		if err == nil {
 			_, err = tx.Exec(ctx, `update threads set last_message_at = now() where id = $1`, id)
 			return id, err
@@ -214,7 +219,7 @@ func (s *Store) Queue(ctx context.Context, q Queued) (Message, error) {
 				parents = []string{o.InReplyTo}
 			}
 			var err error
-			if threadID, err = threadFor(ctx, tx, q.Agent, parents, unique(parents, o.References), o.Subject); err != nil {
+			if threadID, err = threadFor(ctx, tx, q.Agent, "", parents, unique(parents, o.References), o.Subject); err != nil {
 				return err
 			}
 		} else if _, err := tx.Exec(ctx, `update threads set last_message_at = now() where id = $1`, threadID); err != nil {
@@ -384,40 +389,70 @@ func (s *Store) Claim(ctx context.Context) (Job, error) {
 		returning m.id::text, m.from_addr, m.pending_rcpts, m.raw, m.attempts`)
 }
 
-// Outcome is what happened when an email was handed to the relay.
+// Outcome is what happened when an email was handed to the relay. Recipients it doesn't mention are still to reach.
 type Outcome struct {
-	Accepted   bool     // for at least one recipient
-	ProviderID *string  // the relay's own id for it
-	Refused    []string // recipients refused for good, and why
-	Retry      []string // recipients to try again
+	Accepted   []string
+	Refused    []Refusal
+	ProviderID *string // the relay's own id for it
 	RetryIn    time.Duration
-	Error      string // why it needs another try, or failed altogether
+	Error      string // why it needs another try
 }
 
-// Record saves an outcome. An email has failed only when nobody at all got it.
-func (s *Store) Record(ctx context.Context, id string, o Outcome) error {
+type Refusal struct{ Rcpt, Why string }
+
+// Record saves how a job went. Another worker may have taken the same email meanwhile, if this one was slow, so each
+// takes away only the recipients it settled, and only the latest says when to try again. An email has failed only when
+// nobody at all got it. spec/Outbox.tla checks this.
+func (s *Store) Record(ctx context.Context, job Job, o Outcome) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var agentID, status string
-		err := tx.QueryRow(ctx, `update messages set
-		sent_at = coalesce(sent_at, case when $2::boolean then now() end),
-		provider_id = coalesce(provider_id, $3),
-		refused = refused || $4::text[],
-		pending_rcpts = $5::text[],
-		status = case when cardinality($5::text[]) > 0 then 'queued' when $2 or sent_at is not null then 'sent' else 'failed' end,
-		next_attempt_at = case when cardinality($5::text[]) > 0 then now() + make_interval(secs => $6) end,
-		last_error = nullif($7, '')
-		where id = $1 and status = 'queued' returning agent_id::text, status`, id, o.Accepted, o.ProviderID, list(o.Refused), list(o.Retry), o.RetryIn.Seconds(), o.Error).Scan(&agentID, &status)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return nil // the agent was suspended meanwhile
-		case err != nil:
+		var pending []string
+		var sent bool
+		var attempts int
+		var lastError *string
+		err := tx.QueryRow(ctx, `select agent_id::text, status, pending_rcpts, sent_at is not null, attempts, last_error from messages where id = $1 for update`, job.ID).
+			Scan(&agentID, &status, &pending, &sent, &attempts, &lastError)
+		if err != nil {
 			return err
-		case status == "sent":
-			return emit(ctx, tx, agentID, id, MessageSent)
-		case status == "failed":
-			return emit(ctx, tx, agentID, id, MessageFailed)
 		}
-		return nil
+		if status != "queued" && !(status == "failed" && len(o.Accepted) > 0) {
+			return nil
+		}
+		settled := append([]string{}, o.Accepted...)
+		refused := []string{}
+		for _, r := range o.Refused {
+			settled = append(settled, r.Rcpt)
+			if contains(pending, r.Rcpt) {
+				refused = append(refused, r.Rcpt+": "+r.Why)
+			}
+		}
+		left := slices.DeleteFunc(pending, func(r string) bool { return contains(settled, r) })
+		sent = sent || len(o.Accepted) > 0
+		latest := attempts == job.Attempts
+		now := "failed"
+		switch {
+		case status == "queued" && len(left) > 0:
+			now = "queued"
+			if latest {
+				lastError = &o.Error
+			}
+		case sent:
+			now = "sent"
+		}
+		if len(left) == 0 {
+			lastError = nil
+		}
+		_, err = tx.Exec(ctx, `update messages set status = $2, pending_rcpts = $3, refused = refused || $4::text[], last_error = $5,
+			sent_at = coalesce(sent_at, case when $6 then now() end), provider_id = coalesce(provider_id, $7),
+			next_attempt_at = case when $2 <> 'queued' then null when $8 then now() + make_interval(secs => $9) else next_attempt_at end
+			where id = $1`, job.ID, now, list(left), refused, lastError, sent, o.ProviderID, latest, o.RetryIn.Seconds())
+		if err != nil || now == status || now == "queued" {
+			return err
+		}
+		if now == "sent" {
+			return emit(ctx, tx, agentID, job.ID, MessageSent)
+		}
+		return emit(ctx, tx, agentID, job.ID, MessageFailed)
 	})
 }
 

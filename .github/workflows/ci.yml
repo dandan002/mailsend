@@ -24,3 +24,8 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: docker build .
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: spec/check.sh

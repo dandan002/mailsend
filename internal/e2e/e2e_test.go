@@ -126,7 +126,8 @@ func listen(t *testing.T) net.Listener {
 	return l
 }
 
-func start(t *testing.T, change func(*config.Config)) *env {
+// database is an empty one of the test's own, dropped afterwards.
+func database(t *testing.T) (*store.Store, *pgxpool.Pool) {
 	url := os.Getenv("MAILSEND_TEST_DATABASE_URL")
 	if url == "" {
 		if os.Getenv("CI") != "" {
@@ -135,8 +136,7 @@ func start(t *testing.T, change func(*config.Config)) *env {
 		t.Skip("MAILSEND_TEST_DATABASE_URL isn't set")
 	}
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
-	// Each test has a database of its own, dropped afterwards.
+	ctx := context.Background()
 	server, err := pgxpool.New(ctx, url)
 	must(t, err)
 	name := "mailsend_" + strings.ToLower(t.Name())
@@ -144,10 +144,6 @@ func start(t *testing.T, change func(*config.Config)) *env {
 	must(t, err)
 	_, err = server.Exec(ctx, `create database `+name)
 	must(t, err)
-	t.Cleanup(func() {
-		server.Exec(context.Background(), `drop database if exists `+name)
-		server.Close()
-	})
 	conf, err := pgxpool.ParseConfig(url)
 	must(t, err)
 	conf.ConnConfig.Database = name
@@ -155,8 +151,20 @@ func start(t *testing.T, change func(*config.Config)) *env {
 	must(t, err)
 	st, err := store.OpenConfig(ctx, conf.Copy())
 	must(t, err)
+	t.Cleanup(func() {
+		st.Close()
+		pool.Close()
+		server.Exec(ctx, `drop database if exists `+name)
+		server.Close()
+	})
 	must(t, st.Migrate(ctx))
 	must(t, st.Migrate(ctx))
+	return st, pool
+}
+
+func start(t *testing.T, change func(*config.Config)) *env {
+	st, pool := database(t)
+	ctx, cancel := context.WithCancel(context.Background())
 	box, err := secret.LoadBox("", t.TempDir())
 	must(t, err)
 
@@ -193,8 +201,6 @@ func start(t *testing.T, change func(*config.Config)) *env {
 		web.Close()
 		in.Close()
 		relayS.Close()
-		st.Close()
-		pool.Close()
 	})
 
 	org, err := st.Org(ctx, "default")
