@@ -81,9 +81,11 @@
   const update = (was, now) => {
     if (was.isEqualNode(now)) return;
     const a = [...was.childNodes], b = [...now.childNodes];
-    if (was.nodeType !== 1 || was.nodeName !== now.nodeName || a.length !== b.length) return was.replaceWith(now);
+    if (was.nodeType !== 1 || was.nodeName !== now.nodeName) return was.replaceWith(now);
     for (const x of [...was.attributes]) if (!now.hasAttribute(x.name)) was.removeAttribute(x.name);
     for (const x of now.attributes) if (was.getAttribute(x.name) !== x.value) was.setAttribute(x.name, x.value);
+    // Only what's inside is swapped: whoever's watching this element has to still have it afterwards.
+    if (a.length !== b.length) return was.replaceChildren(...b);
     a.forEach((n, i) => update(n, b[i]));
   };
   let moved = 0; addEventListener("pointermove", () => { moved = Date.now(); }, { passive: true });
