@@ -3,9 +3,9 @@
 <div class="stack">
 <section class="panel pad"><h2>Password</h2>{{if not $d.HasPassword}}<p>Not set. Without one, you need a new sign-in link each time.</p>{{end}}<a class="button{{if not $d.HasPassword}} primary{{end}}" href="/dashboard/password">{{if $d.HasPassword}}Change{{else}}Set{{end}} password</a></section>
 <section class="panel pad"><h2>Endpoints</h2><dl class="facts">
-<div><dt>Agent instructions</dt><dd><code>{{.BaseURL}}/llms.txt</code>{{template "copy" (print .BaseURL "/llms.txt")}}</dd></div>
-<div><dt>API</dt><dd><code>{{.BaseURL}}/v1</code>{{template "copy" (print .BaseURL "/v1")}}</dd></div>
-<div><dt>MCP</dt><dd><code>{{.BaseURL}}/mcp</code>{{template "copy" (print .BaseURL "/mcp")}}</dd></div></dl></section>
+<div><dt>Agent instructions</dt><dd><code>{{.BaseURL}}/llms.txt</code>{{template "copy" dict "What" "agent instructions URL" "Value" (print .BaseURL "/llms.txt")}}</dd></div>
+<div><dt>API</dt><dd><code>{{.BaseURL}}/v1</code>{{template "copy" dict "What" "API URL" "Value" (print .BaseURL "/v1")}}</dd></div>
+<div><dt>MCP</dt><dd><code>{{.BaseURL}}/mcp</code>{{template "copy" dict "What" "MCP URL" "Value" (print .BaseURL "/mcp")}}</dd></div></dl></section>
 <section class="panel pad"><h2>Server</h2><p>Set by environment variables.</p><dl class="facts">
 <div><dt>Hostname</dt><dd>{{.Host}}</dd></div>
 <div><dt>Largest email</dt><dd>{{$d.MaxMB}} MB</dd></div>

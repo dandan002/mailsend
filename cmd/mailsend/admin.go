@@ -123,6 +123,9 @@ func (a *admin) domainCheck(ctx context.Context, args []string) error {
 			}
 			missing = true
 			printRecord(c.Record)
+			if c.Found != "" {
+				fmt.Printf("  found now: %s\n\n", c.Found)
+			}
 		}
 	}
 	if !ok {

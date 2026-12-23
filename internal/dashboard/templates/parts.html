@@ -6,7 +6,7 @@
   <p><span>{{or .Name "billing-bot"}}</span><span>@<b data-domain>{{or .Domain "agents.example.com"}}</b></span></p>
 </div></div>{{end}}
 
-{{define "copy"}}<button type="button" class="copy" data-copy="{{.}}" title="Copy"><span class="then">{{template "icon" "copy"}}</span><span class="now">{{template "icon" "check"}}</span><span class="sr">Copy</span></button>{{end}}
+{{define "copy"}}<button type="button" class="copy" data-copy="{{.Value}}" title="Copy"><span class="then">{{template "icon" "copy"}}</span><span class="now">{{template "icon" "check"}}</span><span class="sr">Copy {{.What}}</span></button>{{end}}
 
 {{define "error"}}{{if .}}<p class="error" role="alert">{{.}}</p>{{end}}{{end}}
 
@@ -21,5 +21,7 @@
 {{if $for}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}{{else}}{{join .To ", "}}{{end}}</td>
 {{else}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}{{else}}{{.From}}{{end}}</td>
 <td class="who wide">{{if eq .Direction "in"}}{{.Agent}}{{else}}{{join .To ", "}}{{end}}</td>{{end}}
-<td class="subject"><div><a href="/dashboard/emails/{{.ID}}">{{or .Subject "(no subject)"}}</a>{{if .Attachments}}<span class="aside" title="{{count .Attachments "attachment"}}">{{template "icon" "paperclip"}} {{.Attachments}}</span>{{end}}{{if .Automated}}<span class="aside">automated</span>{{end}}{{if and .Refused (ne .Status "failed")}}<span class="aside wait">{{.Refused}} refused</span>{{end}}</div></td>
+<td class="subject"><div><a href="/dashboard/emails/{{.ID}}">{{or .Subject "(no subject)"}}</a>{{if .Attachments}}<span class="aside" title="{{count .Attachments "attachment"}}">{{template "icon" "paperclip"}} {{.Attachments}}</span>{{end}}{{if .Automated}}<span class="aside">automated</span>{{end}}{{if and .Refused (ne .Status "failed")}}<span class="aside wait">{{.Refused}} refused</span>{{end}}</div>{{if .Reason}}<p class="why">{{(why .Reason).Short}}</p>{{end}}</td>
 <td class="end">{{ago .CreatedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}
+
+{{define "event"}}{{if eq . "message.received"}}Received{{else if eq . "message.sent"}}Sent{{else if eq . "message.failed"}}Failed{{else if eq . "webhook.test"}}Test{{else}}{{.}}{{end}}{{end}}

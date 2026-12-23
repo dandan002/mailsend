@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -239,6 +240,33 @@ func TestDashboardSetup(t *testing.T) {
 
 	must(t, e.sending.Save(context.Background(), config.Relay{Host: "127.0.0.1", Port: e.relayPort, TLS: "none"}))
 
+	// One that was typed but didn't work is kept for another try, and never for another server.
+	try := func(host, kept string) (int, string) {
+		res, page := b.post("/dashboard/sending", url.Values{"provider": {"other"}, "host": {host}, "port": {"1"}, "tls": {"none"}, "user": {"u"}, "pass": {map[bool]string{true: "typed-once"}[kept == ""]}, "kept": {kept}})
+		if strings.Contains(page, "typed-once") {
+			t.Error("the typed password is in the page")
+		}
+		return res.StatusCode, page
+	}
+	_, page = try("127.0.0.1", "")
+	kept := html.UnescapeString(regexp.MustCompile(`name="kept" value="([^"]+)"`).FindStringSubmatch(page)[1])
+	if _, page = try("127.0.0.1", kept); !strings.Contains(page, "Couldn&#39;t connect") {
+		t.Error("the typed password wasn't kept")
+	}
+	if _, page = try("elsewhere.example", kept); !strings.Contains(page, "Enter the password.") {
+		t.Error("the typed password would go to another server")
+	}
+
+	// A record that's there but wrong isn't the same as one that's missing.
+	e.dns.set("mx:agents.b.example", "mx.google.example.")
+	e.dns.set("agents.b.example", "v=spf1 include:_spf.google.example ~all")
+	e.dns.set("_mailsend.agents.b.example", "something-else=1")
+	page = b.get(at + "/records")
+	has(t, page, "Different", "mx.google.example<", "Replacing it moves all", "_spf.google.example")
+	if strings.Contains(page, "something-else") {
+		t.Error("an unrelated TXT record counts as a wrong one")
+	}
+
 	// The records turn green as they appear, and the domain is verified on the spot.
 	page = b.get(at + "/records")
 	has(t, page, "Cloudflare", "Not found")
@@ -260,6 +288,9 @@ func TestDashboardSetup(t *testing.T) {
 		t.Error("not verified on the spot")
 	}
 	has(t, b.get("/dashboard/domains"), "Verified")
+	// Verified isn't the whole story when a record has gone since.
+	e.dns.set("mx:agents.b.example", "")
+	has(t, b.get(at+"/records"), "Verified, 1 record to fix")
 	// Skipping DNS is only for a server nobody else can reach.
 	if res, _ := b.post(at+"/skip-dns", nil); res.StatusCode != 404 {
 		t.Errorf("skip-dns: %d", res.StatusCode)
@@ -300,9 +331,34 @@ func TestDashboardSetup(t *testing.T) {
 	e.refused(401, "GET", "/v1/me", made, nil)
 	e.ok("GET", "/v1/me", regexp.MustCompile(`ms_[\w-]+`).FindString(page), nil)
 
+	// A test that can't be sent says so where it was asked for.
+	_, page = b.post("/dashboard/sending/test", url.Values{"agent": {ag.ID}, "to": {"not an address"}})
+	has(t, page, `value="not an address"`, "Test email", `role="alert"`)
+	if strings.Contains(page, `name="provider"`) {
+		t.Error("a failed test opens the login's form")
+	}
+
 	// Turning sending off keeps what's queued, and stops the rest.
 	b.post("/dashboard/sending", url.Values{"off": {"1"}})
 	e.refused(503, "POST", "/v1/messages", key, obj{"to": "ana@x.example", "text": "x"})
+}
+
+// Setting up leads back to the list of steps until there's nothing left on it.
+func TestDashboardSteps(t *testing.T) {
+	e := start(t, func(c *config.Config) { c.Relay = config.Relay{} })
+	b := e.signedIn()
+	must(t, e.store.DeleteDomain(context.Background(), e.domain.OrgID, e.domain.ID))
+	has(t, b.get("/dashboard"), "Set up mailsend", `name="domain"`)
+	res, page := b.post("/dashboard/domains", url.Values{"domain": {"agents.c.example"}})
+	if res.Request.URL.Path != "/dashboard" {
+		t.Errorf("the first domain led to %s", res.Request.URL)
+	}
+	has(t, page, "View records")
+	res, page = b.post("/dashboard/sending", url.Values{"provider": {"other"}, "host": {"127.0.0.1"}, "port": {strconv.Itoa(e.relayPort)}, "tls": {"none"}})
+	if res.Request.URL.Path != "/dashboard" {
+		t.Errorf("connecting led to %s", res.Request.URL)
+	}
+	has(t, page, "Sending connected", `class="button primary" href="/dashboard/domains/`)
 }
 
 func TestDashboardMail(t *testing.T) {
@@ -325,9 +381,9 @@ func TestDashboardMail(t *testing.T) {
 	if strings.Contains(page, "<script>alert") {
 		t.Error("the email's script is in the page")
 	}
-	res, html := b.open("GET", "/dashboard/emails/"+id+"/html", nil)
+	res, body := b.open("GET", "/dashboard/emails/"+id+"/html", nil)
 	policy := res.Header.Get("Content-Security-Policy")
-	if !strings.Contains(html, "<p>Hello</p>") || !strings.HasPrefix(policy, "sandbox;") || !strings.Contains(policy, "default-src 'none'") || strings.Contains(policy, "allow-scripts") {
+	if !strings.Contains(body, "<p>Hello</p>") || !strings.HasPrefix(policy, "sandbox;") || !strings.Contains(policy, "default-src 'none'") || strings.Contains(policy, "allow-scripts") {
 		t.Errorf("policy %q", policy)
 	}
 	at := regexp.MustCompile(`/dashboard/emails/[\w-]+/attachments/[\w-]+`).FindString(page)
@@ -385,6 +441,12 @@ func TestDashboardMail(t *testing.T) {
 	must(t, err)
 	b.post("/dashboard/agents/"+sa.ID+"/suspend", nil)
 	e.eventually("mail is settled", func() bool { return strings.Contains(b.get("/dashboard/emails"), "Failed") })
+	e.ok("POST", "/v1/messages", key, obj{"to": "never@x.example", "text": "x"})
+	e.eventually("a failure is listed with its reason", func() bool {
+		return strings.Contains(b.get("/dashboard/emails?status=failed"), `class="why"`)
+	})
+	id = regexp.MustCompile(`data-href="/dashboard/emails/([^"]+)"`).FindStringSubmatch(b.get("/dashboard/emails?status=failed"))[1]
+	has(t, b.get("/dashboard/emails/"+id), "The sending service", "SMTP error 550")
 	links := regexp.MustCompile(`(?:href|src)="(/[^"]*)"`)
 	seen, next := map[string]bool{}, []string{"/dashboard", "/dashboard/sending?edit", "/dashboard/agents?invite", "/dashboard/webhooks?add"}
 	for len(next) > 0 {

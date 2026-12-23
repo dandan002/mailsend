@@ -24,4 +24,4 @@
   <p class="foothold hint">Agents: read <a href="/llms.txt">/llms.txt</a></p>
 </div>
 {{end}}
-{{define "cli"}}<div class="code"><code>docker compose exec mailsend mailsend dashboard</code>{{template "copy" "docker compose exec mailsend mailsend dashboard"}}</div>{{end}}
+{{define "cli"}}<div class="code"><code>docker compose exec mailsend mailsend dashboard</code>{{template "copy" dict "What" "command" "Value" "docker compose exec mailsend mailsend dashboard"}}</div>{{end}}

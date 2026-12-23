@@ -20,7 +20,8 @@ type Record struct {
 
 type Check struct {
 	Record
-	OK bool
+	OK    bool
+	Found string // what's there instead, if it isn't right
 }
 
 // Resolver is the part of net.Resolver used here.
@@ -51,7 +52,7 @@ func CheckAll(ctx context.Context, r MXResolver, d store.Domain, hostname string
 	checks = make([]Check, len(records))
 	var wg sync.WaitGroup
 	for i, rec := range records {
-		wg.Go(func() { checks[i] = Check{rec, lookup(ctx, r, rec, hostname)} })
+		wg.Go(func() { checks[i] = lookup(ctx, r, rec, hostname) })
 	}
 	wg.Wait()
 	verified = true
@@ -61,19 +62,34 @@ func CheckAll(ctx context.Context, r MXResolver, d store.Domain, hostname string
 	return checks, verified
 }
 
-func lookup(ctx context.Context, r MXResolver, rec Record, hostname string) (ok bool) {
+func lookup(ctx context.Context, r MXResolver, rec Record, hostname string) Check {
+	c := Check{Record: rec}
+	var others []string
 	if rec.Type == "MX" {
 		hosts, _ := r.LookupMXHosts(ctx, rec.Name)
 		for _, h := range hosts {
-			ok = ok || strings.EqualFold(strings.TrimSuffix(h, "."), hostname)
+			h = strings.TrimSuffix(h, ".")
+			c.OK = c.OK || strings.EqualFold(h, hostname)
+			others = append(others, h)
 		}
-		return ok
+	} else {
+		// A name can hold TXT records for other things, so only the same kind counts as this one gone wrong.
+		kind := strings.FieldsFunc(rec.Value, func(r rune) bool { return r == ' ' || r == ';' })[0]
+		if !strings.HasPrefix(kind, "v=") {
+			kind, _, _ = strings.Cut(kind, "=")
+		}
+		txts, _ := r.LookupTXT(ctx, rec.Name)
+		for _, t := range txts {
+			c.OK = c.OK || matches(rec, t)
+			if strings.HasPrefix(strings.ToLower(t), strings.ToLower(kind)) {
+				others = append(others, t)
+			}
+		}
 	}
-	txts, _ := r.LookupTXT(ctx, rec.Name)
-	for _, t := range txts {
-		ok = ok || matches(rec, t)
+	if !c.OK {
+		c.Found = strings.Join(others, ", ")
 	}
-	return ok
+	return c
 }
 
 func matches(rec Record, found string) bool {

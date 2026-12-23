@@ -210,7 +210,7 @@ var notes = map[string]string{
 	"sending-forced":  "Saved without checking. Send a test to confirm.",
 	"sending-off":     "Sending off. Waiting mail goes out when it's back on.",
 	"password":        "Password saved",
-	"test-queued":     "Test queued. Refresh for its status.",
+	"test-queued":     "Test queued",
 }
 
 func (d *Dashboard) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) error {
@@ -267,6 +267,7 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		"at":     func(t any) template.HTML { return stamp(t, zone, false) },
 		"join":   strings.Join,
 		"count":  count,
+		"why":    explain,
 		"first":  func(s string) string { return strings.ToUpper(s[:1]) + s[1:] },
 		"num":    number,
 		"dict": func(kv ...any) map[string]any {

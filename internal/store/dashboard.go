@@ -141,6 +141,7 @@ type Email struct {
 	Automated      bool      `db:"automated"`
 	SenderVerified bool      `db:"sender_verified"`
 	Refused        int       `db:"refused"`
+	Reason         string    `db:"reason"` // the first one's, if it failed
 	Attachments    int       `db:"attachments"`
 	CreatedAt      time.Time `db:"created_at"`
 }
@@ -158,7 +159,7 @@ type EmailFilter struct {
 func (s *Store) Emails(ctx context.Context, orgID string, f EmailFilter) ([]Email, error) {
 	search := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Search) + "%"
 	return many[Email](ctx, s, `select m.id::text, m.seq, m.agent_id::text, a.local_part || '@' || d.name as agent, m.direction, m.status, m.from_addr, m.from_name, m.to_addrs, m.subject, m.automated, m.sender_verified,
-		cardinality(m.refused) as refused, (select count(*)::int from attachments t where t.message_id = m.id) as attachments, m.created_at
+		cardinality(m.refused) as refused, case when m.status = 'failed' then coalesce(m.refused[1], m.last_error, '') else '' end as reason, (select count(*)::int from attachments t where t.message_id = m.id) as attachments, m.created_at
 		from messages m join agents a on a.id = m.agent_id join domains d on d.id = a.domain_id
 		where m.org_id = $1 and ($2 = '' or m.agent_id::text = $2) and ($3 = '' or m.direction = $3) and ($4 = '' or m.status = $4) and ($5 = 0 or m.seq < $5)
 			and ($6 = '%%' or m.subject ilike $6 or m.from_addr ilike $6 or m.from_name ilike $6 or array_to_string(m.to_addrs || m.cc_addrs || m.delivered_to, ' ') ilike $6)

@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -42,10 +43,14 @@ func (d *Dashboard) overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	also := ""
+	if s := serviceFor(d.sending.Get()); s != "" {
+		also = "And add the domain to " + s + "."
+	}
 	steps := []step{
 		{ID: "domain", Title: "Add a domain", Text: "Already get mail there? Use a subdomain.", Done: t.Domains > 0},
 		{ID: "sending", Title: "Connect a sending service", Text: "Amazon SES or any SMTP service.", Done: d.sending.Get().Enabled()},
-		{ID: "dns", Title: "Add the DNS records", Done: t.Verified > 0},
+		{ID: "dns", Title: "Add the DNS records", Text: also, Done: t.Verified > 0},
 		{ID: "invite", Title: "Invite an agent", Done: t.Agents > 0},
 	}
 	finished := true
@@ -121,6 +126,10 @@ func (d *Dashboard) addDomain(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return d.domainList(w, r, http.StatusBadRequest, typed, sentence(err))
 	}
+	// The first one is a step in setting up, so back to the list of those.
+	if t, err := d.store.Totals(r.Context(), d.org); err == nil && t.Domains == 1 {
+		return done(w, r, "/dashboard", "")
+	}
 	return done(w, r, "/dashboard/domains/"+dom.ID, "")
 }
 
@@ -129,13 +138,14 @@ type record struct {
 	dns.Record
 	Host, Zone string // the name, split where the provider's zone starts
 	Priority   string
-	State      string // checking, found or missing
+	State      string // checking, found, different or missing
+	Now        string // what's there, if it's different
 }
 
 func (d *Dashboard) records(r *http.Request, dom store.Domain, check bool) (rs []record, verified bool, zone string, servers, addresses []string) {
 	ctx := r.Context()
 	relay := d.sending.Get()
-	states := map[string]string{}
+	seen := map[string]dns.Check{}
 	all := dns.Records(dom, d.cfg.Hostname, relay)
 	if check {
 		var wg sync.WaitGroup
@@ -145,16 +155,18 @@ func (d *Dashboard) records(r *http.Request, dom store.Domain, check bool) (rs [
 		wg.Go(func() { checks, verified = dns.CheckAll(ctx, d.dns, dom, d.cfg.Hostname, relay) })
 		wg.Wait()
 		for _, c := range checks {
-			states[c.Type+c.Name] = "missing"
-			if c.OK {
-				states[c.Type+c.Name] = "found"
-			}
+			seen[c.Type+c.Name] = c
 		}
 	}
 	for _, rec := range all {
-		out := record{Record: rec, Host: rec.Name, State: states[rec.Type+rec.Name]}
-		if out.State == "" {
+		out := record{Record: rec, Host: rec.Name, State: "missing"}
+		switch c, checked := seen[rec.Type+rec.Name]; {
+		case !checked:
 			out.State = "checking"
+		case c.OK:
+			out.State = "found"
+		case c.Found != "":
+			out.State, out.Now = "different", c.Found
 		}
 		if zone != "" {
 			out.Host, out.Zone = strings.TrimSuffix(strings.TrimSuffix(rec.Name, zone), "."), zone
@@ -195,13 +207,13 @@ func (d *Dashboard) domainData(dom store.Domain, rs []record, checked bool, zone
 	provider, link := dns.Provider(servers)
 	missing := 0
 	for _, r := range rs {
-		if r.State == "missing" {
+		if r.State == "missing" || r.State == "different" {
 			missing++
 		}
 	}
 	return map[string]any{
 		"Domain": dom, "Records": rs, "Checked": checked, "Missing": missing, "Zone": zone, "Provider": provider, "ProviderLink": link, "Addresses": addresses,
-		"Agents": agents, "Sending": d.sending.Get().Enabled(), "Service": serviceFor(d.sending.Get()), "SES": d.sending.Get().IsSES(), "Region": sesRegion(d.sending.Get().Host), "Localhost": d.cfg.Hostname == "localhost",
+		"Agents": agents, "Sending": d.sending.Get().Enabled(), "Service": serviceFor(d.sending.Get()), "SES": d.sending.Get().IsSES(), "Region": sesRegion(d.sending.Get().Host), "Localhost": d.cfg.Hostname == "localhost", "Local": d.cfg.Hostname == "localhost" && dom.VerifiedAt != nil,
 	}
 }
 
@@ -287,7 +299,7 @@ type provider struct {
 }
 
 var providers = []provider{
-	{ID: "ses", Name: "Amazon SES", Port: 587, Link: "https://console.aws.amazon.com/ses/home#/smtp", Hint: "Recommended. Can be covered by a HIPAA agreement."},
+	{ID: "ses", Name: "Amazon SES", Port: 587, Link: "https://console.aws.amazon.com/ses/home#/smtp", Hint: "Use SMTP credentials, not AWS access keys."},
 	{ID: "resend", Name: "Resend", Host: "smtp.resend.com", User: "resend", Port: 587, Link: "https://resend.com/api-keys", Hint: "The first reply to a new email may start a new conversation."},
 	{ID: "postmark", Name: "Postmark", Host: "smtp.postmarkapp.com", Port: 587, Link: "https://account.postmarkapp.com/servers", Hint: "Use your server API token for both."},
 	{ID: "sendgrid", Name: "SendGrid", Host: "smtp.sendgrid.net", User: "apikey", Port: 587, Link: "https://app.sendgrid.com/settings/api_keys", Hint: "Needs Mail Send access."},
@@ -322,6 +334,9 @@ type sendingForm struct {
 	Provider, Region, Host, User, TLS string
 	Port                              int
 	HasPass                           bool
+	Kept                              string // a password that was typed but not saved yet, sealed
+
+	TestProblem, TestFrom, TestTo string
 }
 
 func (d *Dashboard) sendingPage(w http.ResponseWriter, r *http.Request) error {
@@ -396,6 +411,16 @@ func (d *Dashboard) saveSending(w http.ResponseWriter, r *http.Request) error {
 		next.Pass = now.Pass
 		f.HasPass = next.Pass != ""
 	}
+	// One that was typed but didn't work out comes back sealed, so it needn't be found again. It's only for that server.
+	sealedFor := "a password typed for " + next.Host
+	if kept, err := base64.StdEncoding.DecodeString(r.PostFormValue("kept")); err == nil && next.Pass == "" && len(kept) > 0 {
+		if plain, err := d.box.Open(kept, sealedFor); err == nil {
+			next.Pass = string(plain)
+		}
+	}
+	if next.Pass != "" && !f.HasPass {
+		f.HasPass, f.Kept = true, base64.StdEncoding.EncodeToString(d.box.Seal([]byte(next.Pass), sealedFor))
+	}
 	problem := ""
 	switch {
 	case d.sending.FromEnv():
@@ -424,6 +449,10 @@ func (d *Dashboard) saveSending(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	d.wake()
+	// While setting up, there's no agent to test with yet, and more to do.
+	if t, err := d.store.Totals(r.Context(), d.org); err == nil && t.Agents == 0 {
+		return done(w, r, "/dashboard", "sending-saved")
+	}
 	if force {
 		return done(w, r, "/dashboard/sending", "sending-forced")
 	}
@@ -454,7 +483,7 @@ func (d *Dashboard) sendTest(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		now := d.sending.Get()
-		return d.renderSending(w, r, http.StatusBadRequest, sendingForm{Provider: providerOf(now), Region: sesRegion(now.Host), Host: now.Host, User: now.User, TLS: now.TLS, Port: now.Port, HasPass: true}, msg, "", false)
+		return d.renderSending(w, r, http.StatusBadRequest, sendingForm{Provider: providerOf(now), TestProblem: msg, TestFrom: ag.ID, TestTo: r.PostFormValue("to")}, "", "", false)
 	}
 	return done(w, r, "/dashboard/emails/"+m.ID, "test-queued")
 }
