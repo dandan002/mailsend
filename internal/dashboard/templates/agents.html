@@ -1,0 +1,27 @@
+{{define "page"}}{{$d := .D}}
+<div class="top"><h1>Agents</h1>{{if $d.Domains}}<div class="actions"><button data-open="create">Add manually</button><button class="primary" data-open="invite">{{template "icon" "plus"}}Invite agent</button></div>{{end}}</div>
+{{if $d.Agents}}
+<div class="scroll"><table><thead><tr><th>Address</th><th class="wide">Description</th><th class="end wide">Received</th><th class="end wide">Sent</th><th class="end">Last email</th></tr></thead><tbody data-live="agents">
+{{range $d.Agents}}<tr data-href="/dashboard/agents/{{.ID}}"{{if .SuspendedAt}} class="off"{{end}}><td><a href="/dashboard/agents/{{.ID}}">{{.Address}}</a>{{if .SuspendedAt}}<span class="aside bad">stopped</span>{{end}}{{if .CatchAll}}<span class="aside">catch-all</span>{{end}}</td><td class="wide about">{{or .Description .DisplayName}}</td><td class="end wide">{{num .Received}}</td><td class="end wide">{{num .Sent}}</td><td class="end">{{if .LastAt}}{{ago .LastAt}}{{else}}<span class="lead">Never</span>{{end}}</td></tr>{{end}}
+</tbody></table></div>
+{{else if $d.Domains}}
+<div class="empty" data-live="agents">{{template "envelope" dict "Domain" (index $d.Domains 0).Name}}<h2>No agents yet</h2><button class="primary" data-open="invite">Invite agent</button></div>
+{{else}}
+<div class="empty">{{template "envelope" dict}}<h2>Add a domain first</h2><a class="button primary" href="/dashboard/domains">Add domain</a></div>
+{{end}}
+{{if $d.Invites}}<section><h2>Invites</h2><div class="scroll"><table><thead><tr><th>Label</th><th class="wide">Domain</th><th>Used</th><th>Expires</th><th class="end"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range $d.Invites}}<tr{{if ne .State "open"}} class="off"{{end}}><td>{{or .Label "No label"}}{{if ne .State "open"}}<span class="aside">{{if eq .State "used"}}used up{{else}}{{.State}}{{end}}</span>{{end}}</td><td class="wide">{{.Domain}}</td><td class="fit">{{.Uses}}{{if .MaxUses}} of {{.MaxUses}}{{end}}</td><td class="fit">{{if .ExpiresAt}}{{ago .ExpiresAt}}{{else}}Never{{end}}</td><td class="end">{{if eq .State "open"}}<form method="post" action="/dashboard/invites/{{.ID}}/revoke" data-confirm="Revoke this invite? Agents that already joined keep working."><button class="quiet">Revoke</button></form>{{end}}</td></tr>{{end}}
+</tbody></table></div></section>{{end}}
+{{if $d.Domains}}
+<dialog id="invite" class="glass"{{if eq $d.Open "invite"}} open{{end}} aria-labelledby="invite-title"><form method="post" action="/dashboard/invites" class="form"><h2 id="invite-title">Invite agent</h2>{{if eq $d.Open "invite"}}{{template "error" $d.Problem}}{{end}}
+  {{template "pickdomain" $d}}
+  <div class="row"><div class="grow"><label for="uses">Uses</label><select id="uses" name="uses"><option value="1">1 agent</option><option value="5">5 agents</option><option value="25">25 agents</option><option value="0">Unlimited</option></select></div><div class="grow"><label for="days">Expires</label><select id="days" name="days"><option value="1">In 1 day</option><option value="7" selected>In 7 days</option><option value="30">In 30 days</option><option value="0">Never</option></select></div></div>
+  <div><label for="label">Label <span class="optional">(optional)</span></label><input id="label" name="label" maxlength="200" value="{{$d.Label}}" placeholder="Support team"></div>
+  <div class="actions"><button class="primary">Create invite</button><button type="button" class="quiet" data-close>Cancel</button></div></form></dialog>
+<dialog id="create" class="glass"{{if eq $d.Open "create"}} open{{end}} aria-labelledby="create-title"><form method="post" action="/dashboard/agents" class="form"><h2 id="create-title">Add agent</h2>{{if eq $d.Open "create"}}{{template "error" $d.Problem}}{{end}}
+  <div><label for="name">Address</label><div class="joined"><input id="name" name="name" value="{{$d.Name}}" placeholder="billing-bot" autocapitalize="none" spellcheck="false" required><span>@</span><select name="domain" aria-label="Domain">{{range $d.Domains}}<option value="{{.ID}}">{{.Name}}{{if not .VerifiedAt}} (waiting for DNS){{end}}</option>{{end}}</select></div>{{if not (index $d.Domains 0).VerifiedAt}}<p class="hint">Works once the domain is verified.</p>{{end}}</div>
+  <div><label for="display_name">Display name <span class="optional">(optional)</span></label><input id="display_name" name="display_name" maxlength="100" value="{{$d.DisplayName}}" placeholder="Acme Billing"></div>
+  <div class="actions"><button class="primary">Add agent</button><button type="button" class="quiet" data-close>Cancel</button></div></form></dialog>
+{{end}}
+{{end}}
+{{define "pickdomain"}}{{if gt (len .Domains) 1}}<div><label for="invite-domain">Domain</label><select id="invite-domain" name="domain">{{range .Domains}}<option value="{{.ID}}">{{.Name}}{{if not .VerifiedAt}} (waiting for DNS){{end}}</option>{{end}}</select></div>{{else}}{{with index .Domains 0}}<input type="hidden" name="domain" value="{{.ID}}">{{if not .VerifiedAt}}<p class="hint">Works once {{.Name}} is verified.</p>{{end}}{{end}}{{end}}{{end}}

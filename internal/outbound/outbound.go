@@ -4,6 +4,7 @@ package outbound
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,16 +27,30 @@ const workers = 4
 var backoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour, 12 * time.Hour}
 
 type Sender struct {
-	relay config.Relay
+	// relay is the settings to use, which may change.
+	relay func() config.Relay
 	host  string
 	store *store.Store
 	log   *slog.Logger
 	wake  chan struct{}
-	tls   *tls.Config
+	// roots are the certificates to trust, or nil for the system's.
+	roots *x509.CertPool
 }
 
-func New(cfg config.Config, st *store.Store, log *slog.Logger) *Sender {
-	return &Sender{relay: cfg.Relay, host: cfg.Hostname, store: st, log: log, wake: make(chan struct{}, workers), tls: &tls.Config{ServerName: cfg.Relay.Host}}
+func New(hostname string, relay func() config.Relay, st *store.Store, log *slog.Logger) *Sender {
+	return &Sender{relay: relay, host: hostname, store: st, log: log, wake: make(chan struct{}, workers)}
+}
+
+// Check is whether a relay can be reached and signed in to with these settings.
+func Check(ctx context.Context, hostname string, relay config.Relay) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	c, err := (&Sender{host: hostname}).connect(ctx, relay)
+	if err != nil {
+		return err
+	}
+	c.Quit()
+	return nil
 }
 
 // Wake says there's something new to send, rather than waiting for the next look.
@@ -69,6 +84,10 @@ func (s *Sender) Run(ctx context.Context) {
 }
 
 func (s *Sender) next(ctx context.Context) bool {
+	// Mail waits until there's somewhere to send it.
+	if !s.relay().Enabled() {
+		return false
+	}
 	job, err := s.store.Claim(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		return false
@@ -110,7 +129,7 @@ func (s *Sender) send(ctx context.Context, job store.Job) (res store.Outcome, re
 		}
 	}
 	later := func(rcpts []string, err error) { retry, res.Error = append(retry, rcpts...), err.Error() }
-	c, err := s.connect(ctx)
+	c, err := s.connect(ctx, s.relay())
 	if err != nil {
 		s.log.Warn("can't use the relay", "err", err)
 		later(job.Rcpts, err)
@@ -168,21 +187,26 @@ func data(c *smtp.Client, raw []byte) (string, error) {
 	return r.StatusText, nil
 }
 
-func (s *Sender) connect(ctx context.Context) (*smtp.Client, error) {
-	addr := net.JoinHostPort(s.relay.Host, strconv.Itoa(s.relay.Port))
-	conn, err := (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, "tcp", addr)
+func (s *Sender) connect(ctx context.Context, relay config.Relay) (*smtp.Client, error) {
+	addr := net.JoinHostPort(relay.Host, strconv.Itoa(relay.Port))
+	conn, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(4 * time.Minute))
+	deadline := time.Now().Add(4 * time.Minute)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	conn.SetDeadline(deadline)
+	secure := &tls.Config{ServerName: relay.Host, RootCAs: s.roots}
 	var c *smtp.Client
-	switch s.relay.TLS {
+	switch relay.TLS {
 	case "tls":
-		c = smtp.NewClient(tls.Client(conn, s.tls))
+		c = smtp.NewClient(tls.Client(conn, secure))
 	case "none":
 		c = smtp.NewClient(conn)
 	default:
-		if c, err = smtp.NewClientStartTLS(conn, s.tls); err != nil {
+		if c, err = smtp.NewClientStartTLS(conn, secure); err != nil {
 			conn.Close()
 			return nil, fmt.Errorf("starting TLS with the relay: %w", err)
 		}
@@ -191,8 +215,8 @@ func (s *Sender) connect(ctx context.Context) (*smtp.Client, error) {
 		c.Close()
 		return nil, err
 	}
-	if s.relay.User != "" {
-		if err := c.Auth(sasl.NewPlainClient("", s.relay.User, s.relay.Pass)); err != nil {
+	if relay.User != "" {
+		if err := c.Auth(sasl.NewPlainClient("", relay.User, relay.Pass)); err != nil {
 			c.Close()
 			// Never final: it's the server's settings that are wrong, not the email.
 			return nil, fmt.Errorf("signing in to the relay: %w", err)

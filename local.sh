@@ -15,10 +15,15 @@ start)
 		mailsend domain add "$MAILSEND_LOCAL_DOMAIN" >/dev/null
 	fi
 	mailsend domain check "$MAILSEND_LOCAL_DOMAIN" --skip-dns >/dev/null
+	link=$(mailsend dashboard | head -n 1)
 	token=$(mailsend token create "$MAILSEND_LOCAL_DOMAIN" --label local --expires 24h | head -n 1)
 	cat <<END
 
-mailsend is running. Tell an agent on this machine:
+mailsend is running. Open its dashboard with this link, which works once:
+
+  $link
+
+Then tell an agent on this machine:
 
   Read http://localhost:8080/llms.txt and sign up for an email address with join token $token
 
@@ -28,7 +33,7 @@ Or, for one that uses MCP, such as Claude Code:
 
   Get yourself an email address with join token $token
 
-Then email it, using the address it got:
+Email it, using the address it got:
 
   ./local.sh mail <name>@$MAILSEND_LOCAL_DOMAIN "Hello" "What can you do?"
 

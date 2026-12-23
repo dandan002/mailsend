@@ -56,9 +56,9 @@ func TestRelayTLSAndLogin(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(web.Certificate())
 	try := func(pass string, roots *x509.CertPool) (store.Outcome, []string) {
-		cfg := config.Config{Hostname: "mail.a.example", Relay: config.Relay{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "u", Pass: pass, TLS: "starttls"}}
-		s := New(cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		s.tls.RootCAs = roots
+		relay := config.Relay{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "u", Pass: pass, TLS: "starttls"}
+		s := New("mail.a.example", func() config.Relay { return relay }, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		s.roots = roots
 		return s.send(context.Background(), store.Job{From: "a@a.example", Rcpts: []string{"b@x.example"}, Raw: []byte("Subject: x\r\n\r\nx\r\n")})
 	}
 	if o, _ := try("p", roots); len(o.Accepted) != 1 {

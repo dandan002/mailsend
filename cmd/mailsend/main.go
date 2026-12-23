@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/dandan002/mailsend/internal/config"
+	"github.com/dandan002/mailsend/internal/relay"
 	"github.com/dandan002/mailsend/internal/secret"
 	"github.com/dandan002/mailsend/internal/store"
 )
@@ -18,6 +19,7 @@ import (
 const usage = `mailsend gives AI agents their own email addresses on a domain you control.
 
   mailsend serve                              run the server
+  mailsend dashboard                          make a link that signs you in to the dashboard, once
 
   mailsend domain add <domain>                add a domain and show the DNS records it needs
   mailsend domain check <domain>              look those records up, and verify the domain if they're right
@@ -64,7 +66,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	cmd := args[0]
 	args = args[1:]
-	if cmd != "serve" {
+	if cmd != "serve" && cmd != "dashboard" {
 		if len(args) == 0 {
 			return fmt.Errorf("unknown command %q; see mailsend help", cmd)
 		}
@@ -91,11 +93,15 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	sending, err := relay.New(ctx, cfg.Relay, st, box)
+	if err != nil {
+		return err
+	}
 	if cmd == "serve" {
-		return serve(ctx, cfg, st, box)
+		return serve(ctx, cfg, st, box, sending)
 	}
 
-	a := &admin{cfg: cfg, store: st, box: box}
+	a := &admin{cfg: cfg, relay: sending.Get(), store: st, box: box}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.Usage = func() {}
 	org := fs.String("org", "default", "")

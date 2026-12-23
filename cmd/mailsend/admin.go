@@ -10,18 +10,17 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"golang.org/x/net/idna"
-
 	"github.com/dandan002/mailsend/internal/api"
 	"github.com/dandan002/mailsend/internal/config"
 	"github.com/dandan002/mailsend/internal/dns"
-	"github.com/dandan002/mailsend/internal/message"
+	"github.com/dandan002/mailsend/internal/ops"
 	"github.com/dandan002/mailsend/internal/secret"
 	"github.com/dandan002/mailsend/internal/store"
 )
 
 type admin struct {
 	cfg   config.Config
+	relay config.Relay
 	store *store.Store
 	box   *secret.Box
 	org   string
@@ -40,6 +39,7 @@ type command struct {
 }
 
 var commands = map[string]command{
+	"dashboard":        {0, nil, (*admin).dashboard},
 	"domain add":       {1, nil, (*admin).domainAdd},
 	"domain list":      {0, nil, (*admin).domainList},
 	"domain catch-all": {2, nil, (*admin).domainCatchAll},
@@ -64,34 +64,31 @@ var commands = map[string]command{
 	"webhook delete":   {2, nil, (*admin).webhookDelete},
 }
 
-func (a *admin) domainAdd(ctx context.Context, args []string) error {
-	name, err := idna.Lookup.ToASCII(strings.TrimSuffix(strings.TrimSpace(args[0]), "."))
-	if err != nil || !strings.Contains(name, ".") {
-		return fmt.Errorf("%q isn't a domain name", args[0])
-	}
-	name = strings.ToLower(name)
-	private, public, err := message.NewDKIMKey()
+func (a *admin) dashboard(ctx context.Context, _ []string) error {
+	link, err := ops.LoginLink(ctx, a.store, a.cfg.BaseURL)
 	if err != nil {
 		return err
 	}
-	d := store.Domain{
-		OrgID: a.org, Name: name, VerifyToken: secret.NewToken(""), DKIMSelector: "mailsend",
-		DKIMKeySealed: a.box.Seal(private, "dkim:"+name), DKIMPublic: public,
-	}
-	if err := a.store.AddDomain(ctx, d); err != nil {
+	fmt.Printf("%s\n\nOpen it within the hour to sign in. It works once.\n", link)
+	return nil
+}
+
+func (a *admin) domainAdd(ctx context.Context, args []string) error {
+	d, err := ops.AddDomain(ctx, a.store, a.box, a.org, args[0])
+	if err != nil {
 		return err
 	}
-	fmt.Printf("Added %s. Create these DNS records:\n\n", name)
-	for _, r := range dns.Records(d, a.cfg) {
+	fmt.Printf("Added %s. Create these DNS records:\n\n", d.Name)
+	for _, r := range dns.Records(d, a.cfg.Hostname, a.relay) {
 		printRecord(r)
 	}
 	if a.cfg.Hostname == "localhost" {
 		fmt.Print("MAILSEND_HOSTNAME isn't set, so the MX record above is wrong. Set it, then run mailsend domain check to see the right one.\n\n")
 	}
-	if a.cfg.Relay.IsSES() {
-		fmt.Printf("Also verify %s as an identity in Amazon SES, or SES won't send for it.\n\n", name)
+	if a.relay.IsSES() {
+		fmt.Printf("Also verify %s as an identity in Amazon SES, or SES won't send for it.\n\n", d.Name)
 	}
-	fmt.Printf("The server looks for them every couple of minutes. To check now: mailsend domain check %s\n", name)
+	fmt.Printf("The server looks for them every couple of minutes. To check now: mailsend domain check %s\n", d.Name)
 	return nil
 }
 
@@ -112,7 +109,7 @@ func (a *admin) domainCheck(ctx context.Context, args []string) error {
 		fmt.Println("Verified without looking at DNS. Mail to and from the real internet won't work until the records exist.")
 		return a.store.MarkVerified(ctx, d.ID)
 	}
-	checks, ok := dns.CheckAll(ctx, &dns.Net{}, d, a.cfg)
+	checks, ok := dns.CheckAll(ctx, &dns.Net{}, d, a.cfg.Hostname, a.relay)
 	for _, c := range checks {
 		if c.OK {
 			fmt.Printf("found    %s %s\n", c.Type, c.Name)
@@ -126,6 +123,9 @@ func (a *admin) domainCheck(ctx context.Context, args []string) error {
 			}
 			missing = true
 			printRecord(c.Record)
+			if c.Found != "" {
+				fmt.Printf("  found now: %s\n\n", c.Found)
+			}
 		}
 	}
 	if !ok {
@@ -174,20 +174,8 @@ func (a *admin) tokenCreate(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if a.uses < 0 || a.expires < 0 {
-		return errors.New("--uses and --expires can't be negative")
-	}
-	var uses *int
-	if a.uses > 0 {
-		uses = &a.uses
-	}
-	var expires *time.Time
-	if a.expires > 0 {
-		t := time.Now().Add(a.expires)
-		expires = &t
-	}
-	token := secret.NewToken(secret.JoinTokenPrefix)
-	if err := a.store.AddJoinToken(ctx, d, secret.Hash(token), a.label, uses, expires); err != nil {
+	token, err := ops.NewJoinToken(ctx, a.store, d, a.label, a.uses, a.expires)
+	if err != nil {
 		return err
 	}
 	fmt.Printf("%s\n\nIt's shown only now. Give it to your agents with:\n\n  Read %s/llms.txt and sign up for an email address with join token %s\n", token, a.cfg.BaseURL, token)
@@ -233,15 +221,11 @@ func (a *admin) agentList(ctx context.Context, _ []string) error {
 
 func (a *admin) agentCreate(ctx context.Context, args []string) error {
 	name, domain, _ := strings.Cut(strings.ToLower(args[0]), "@")
-	if err := api.CheckName(name); err != nil {
-		return err
-	}
 	d, err := a.domain(ctx, domain)
 	if err != nil {
 		return err
 	}
-	key := secret.NewToken(secret.AgentKeyPrefix)
-	ag, err := a.store.CreateAgent(ctx, d, store.NewAgent{LocalPart: name, DisplayName: a.displayName, KeyHash: secret.Hash(key)})
+	ag, key, err := ops.CreateAgent(ctx, a.store, d, name, a.displayName)
 	if err != nil {
 		return err
 	}
@@ -259,8 +243,8 @@ func (a *admin) agentResume(ctx context.Context, args []string) error {
 
 func (a *admin) agentRotateKey(ctx context.Context, args []string) error {
 	return a.withAgent(ctx, args[0], func(ctx context.Context, id string) error {
-		key := secret.NewToken(secret.AgentKeyPrefix)
-		if err := a.store.RotateKey(ctx, id, secret.Hash(key)); err != nil {
+		key, err := ops.NewKey(ctx, a.store, id)
+		if err != nil {
 			return err
 		}
 		fmt.Printf("%s\n\nThe key is shown only now, and the old one has stopped working.\n", key)

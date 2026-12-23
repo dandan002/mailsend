@@ -3,7 +3,10 @@ package dns
 
 import (
 	"context"
+	"errors"
+	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dandan002/mailsend/internal/config"
@@ -19,7 +22,27 @@ type Record struct {
 
 type Check struct {
 	Record
-	OK bool
+	OK    bool
+	Found string // what's there instead, if it isn't right
+	Asked bool   // whether anyone answered: not hearing back doesn't mean it's missing
+}
+
+// Wrong counts the records that are missing or different. Without an answer about every one, nobody knows.
+func Wrong(checks []Check) (n int, known bool) {
+	known = true
+	for _, c := range checks {
+		known = known && (c.OK || c.Asked)
+		if !c.OK {
+			n++
+		}
+	}
+	return n, known
+}
+
+// answered is whether a lookup got an answer, even if that was that there's nothing.
+func answered(err error) bool {
+	var e *net.DNSError
+	return err == nil || errors.As(err, &e) && e.IsNotFound
 }
 
 // Resolver is the part of net.Resolver used here.
@@ -32,40 +55,64 @@ type MXResolver interface {
 	LookupMXHosts(ctx context.Context, name string) ([]string, error)
 }
 
-func Records(d store.Domain, cfg config.Config) []Record {
+func Records(d store.Domain, hostname string, relay config.Relay) []Record {
 	return []Record{
-		{"TXT", "_mailsend." + d.Name, "mailsend-verify=" + d.VerifyToken, true, "proves the domain is yours"},
-		{"TXT", d.DKIMSelector + "._domainkey." + d.Name, "v=DKIM1; k=rsa; p=" + d.DKIMPublic, true, "signs outgoing mail"},
-		{"MX", d.Name, "10 " + cfg.Hostname, false, "receives mail here; without it agents can only send"},
-		{"TXT", d.Name, cfg.Relay.SPFRecord(), false, "lets the relay send for the domain; if you have an SPF record already, add to it instead"},
-		{"TXT", "_dmarc." + d.Name, "v=DMARC1; p=none", false, "what others do with mail that fails the checks; tighten it once mail flows"},
+		{"TXT", "_mailsend." + d.Name, "mailsend-verify=" + d.VerifyToken, true, "proves you own the domain"},
+		{"TXT", d.DKIMSelector + "._domainkey." + d.Name, "v=DKIM1; k=rsa; p=" + d.DKIMPublic, true, "signs outgoing mail (DKIM)"},
+		{"MX", d.Name, "10 " + hostname, false, "receives mail"},
+		{"TXT", d.Name, relay.SPFRecord(), false, "allows sending (SPF). Merge with any existing SPF record"},
+		{"TXT", "_dmarc." + d.Name, "v=DMARC1; p=none", false, "sets the policy for mail that fails checks (DMARC)"},
 	}
 }
 
 // CheckAll looks every record up. The domain is verified when all the required ones are there.
-func CheckAll(ctx context.Context, r MXResolver, d store.Domain, cfg config.Config) (checks []Check, verified bool) {
+func CheckAll(ctx context.Context, r MXResolver, d store.Domain, hostname string, relay config.Relay) (checks []Check, verified bool) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	records := Records(d, hostname, relay)
+	checks = make([]Check, len(records))
+	var wg sync.WaitGroup
+	for i, rec := range records {
+		wg.Go(func() { checks[i] = lookup(ctx, r, rec, hostname) })
+	}
+	wg.Wait()
 	verified = true
-	for _, rec := range Records(d, cfg) {
-		ok := false
-		if rec.Type == "MX" {
-			hosts, _ := r.LookupMXHosts(ctx, rec.Name)
-			for _, h := range hosts {
-				ok = ok || strings.EqualFold(strings.TrimSuffix(h, "."), cfg.Hostname)
-			}
-		} else {
-			txts, _ := r.LookupTXT(ctx, rec.Name)
-			for _, t := range txts {
-				ok = ok || matches(rec, t)
-			}
-		}
-		if rec.Required && !ok {
-			verified = false
-		}
-		checks = append(checks, Check{rec, ok})
+	for _, c := range checks {
+		verified = verified && (c.OK || !c.Required)
 	}
 	return checks, verified
+}
+
+func lookup(ctx context.Context, r MXResolver, rec Record, hostname string) Check {
+	c := Check{Record: rec}
+	var others []string
+	if rec.Type == "MX" {
+		hosts, err := r.LookupMXHosts(ctx, rec.Name)
+		c.Asked = answered(err)
+		for _, h := range hosts {
+			h = strings.TrimSuffix(h, ".")
+			c.OK = c.OK || strings.EqualFold(h, hostname)
+			others = append(others, h)
+		}
+	} else {
+		// A name can hold TXT records for other things, so only the same kind counts as this one gone wrong.
+		kind := strings.FieldsFunc(rec.Value, func(r rune) bool { return r == ' ' || r == ';' })[0]
+		if !strings.HasPrefix(kind, "v=") {
+			kind, _, _ = strings.Cut(kind, "=")
+		}
+		txts, err := r.LookupTXT(ctx, rec.Name)
+		c.Asked = answered(err)
+		for _, t := range txts {
+			c.OK = c.OK || matches(rec, t)
+			if strings.HasPrefix(strings.ToLower(t), strings.ToLower(kind)) {
+				others = append(others, t)
+			}
+		}
+	}
+	if !c.OK {
+		c.Found = strings.Join(others, ", ")
+	}
+	return c
 }
 
 func matches(rec Record, found string) bool {

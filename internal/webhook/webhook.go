@@ -301,7 +301,7 @@ func explain(err error) error {
 	case errors.Is(err, errPrivate):
 		return errPrivate
 	case errors.As(err, &dns):
-		return errors.New("its name couldn't be looked up")
+		return errors.New("couldn't find that host")
 	case errors.As(err, &timedOut) && timedOut.Timeout():
 		return fmt.Errorf("it didn't answer within %d seconds", int(timeout.Seconds()))
 	case errors.Is(err, syscall.ECONNREFUSED):

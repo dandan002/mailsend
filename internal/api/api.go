@@ -25,6 +25,7 @@ const maxWait = 60 * time.Second
 
 type API struct {
 	cfg   config.Config
+	relay func() config.Relay
 	store *store.Store
 	box   *secret.Box
 	log   *slog.Logger
@@ -35,8 +36,8 @@ type API struct {
 	stopping chan struct{}
 }
 
-func New(cfg config.Config, st *store.Store, box *secret.Box, wake func(), log *slog.Logger) *API {
-	return &API{cfg: cfg, store: st, box: box, wake: wake, log: log, stopping: make(chan struct{})}
+func New(cfg config.Config, relay func() config.Relay, st *store.Store, box *secret.Box, wake func(), log *slog.Logger) *API {
+	return &API{cfg: cfg, relay: relay, store: st, box: box, wake: wake, log: log, stopping: make(chan struct{})}
 }
 
 // Run listens for news from the database until ctx ends: new mail, to wake waiting agents, and webhook events, for
@@ -443,4 +444,10 @@ func (q *query) oneOf(name, def string, options ...string) string {
 		q.err = bad("%s must be one of: %s.", name, strings.Join(options, ", "))
 	}
 	return def
+}
+
+// Explain is what to tell a person about an error, and whether it's one they can do something about.
+func Explain(err error) (message string, known bool) {
+	p, known := asProblem(err)
+	return p.message, known
 }

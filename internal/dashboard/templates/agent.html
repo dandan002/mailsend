@@ -1,0 +1,10 @@
+{{define "page"}}{{$d := .D}}{{$a := $d.A}}
+<div class="top"><a class="back" href="/dashboard/agents">{{template "icon" "back"}}Agents</a><div class="actions">{{if $a.SuspendedAt}}<form method="post" action="/dashboard/agents/{{$a.ID}}/resume"><button class="primary">Start</button></form>{{else}}<form method="post" action="/dashboard/agents/{{$a.ID}}/rotate-key" data-confirm="Replace the key? The current one stops working now."><button>New key</button></form><form method="post" action="/dashboard/agents/{{$a.ID}}/suspend" data-confirm="Stop {{$a.Address}}? Its key stops working, new mail is rejected, and waiting mail isn't sent."><button class="red">Stop</button></form>{{end}}</div></div>
+<div class="title"><h1>{{$a.Address}}</h1>{{if $a.SuspendedAt}}<p><span class="status bad">Stopped</span> {{ago $a.SuspendedAt}}</p>{{end}}{{if $a.DisplayName}}<p class="lead">{{$a.DisplayName}}</p>{{end}}{{if $a.Description}}<p class="lead">{{$a.Description}}</p>{{end}}</div>
+<dl class="figures" data-live="figures"><div><dt>Received</dt><dd>{{num $a.Received}}</dd></div><div><dt>Sent</dt><dd>{{num $a.Sent}}</dd></div><div><dt>Unread</dt><dd>{{num $a.Unread}}</dd></div></dl>
+<section><div class="head"><h2>Emails</h2>{{if $d.Emails}}<a href="/dashboard/emails?agent={{$a.ID}}">View all</a>{{end}}</div>
+{{if $d.Emails}}{{template "emailrows" dict "Emails" $d.Emails "ForAgent" true "Live" true}}{{else}}<p class="lead">No emails yet</p>{{end}}</section>
+<div class="two"><section class="block"><h2>Catch-all</h2><p>{{if $a.CatchAll}}Receiving{{else}}Receive{{end}} mail sent to unused addresses on {{$d.Domain}}.</p>
+<form method="post" action="/dashboard/agents/{{$a.ID}}/catch-all{{if $a.CatchAll}}-off{{end}}"><button>Turn {{if $a.CatchAll}}off{{else}}on{{end}}</button></form></section>
+<section class="block"><h2>Webhooks</h2>{{if $d.Hooks}}<ul class="plain">{{range $d.Hooks}}<li><a href="/dashboard/webhooks/{{.ID}}">{{.URL}}</a></li>{{end}}</ul>{{else}}<p>None</p>{{end}}<a class="button" href="/dashboard/webhooks?add&amp;agent={{$a.ID}}">Add webhook</a></section></div>
+{{end}}

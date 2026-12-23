@@ -1,0 +1,12 @@
+{{define "page"}}{{$d := .D}}
+<div class="top"><h1>Webhooks</h1>{{if and $d.Hooks $d.Agents}}<div class="actions"><button class="primary" data-open="add">{{template "icon" "plus"}}Add webhook</button></div>{{end}}</div>
+{{if $d.Hooks}}<div class="scroll"><table class="hooks"><thead><tr><th>URL</th><th class="wide agent">Agent</th><th class="wide what">Events</th><th class="end">Last event</th></tr></thead><tbody data-live="webhooks">
+{{range $d.Hooks}}<tr data-href="/dashboard/webhooks/{{.ID}}"><td class="who"><a href="/dashboard/webhooks/{{.ID}}">{{.URL}}</a></td><td class="who wide">{{.Agent}}</td><td class="wide">{{range $i, $e := .Events}}{{if $i}}, {{end}}{{template "event" $e}}{{end}}</td><td class="end">{{if .LastStatus}}{{if eq .LastStatus "failed"}}<span class="status bad">Failed</span> {{else if eq .LastStatus "pending"}}<span class="status wait">Retrying</span> {{end}}{{ago .LastAt}}{{else}}<span class="lead">Never</span>{{end}}</td></tr>{{end}}</tbody></table></div>
+{{else if $d.Agents}}<div class="empty"><h2>No webhooks yet</h2><button class="primary" data-open="add">Add webhook</button></div>
+{{else}}<div class="empty"><h2>Add an agent first</h2><a class="button primary" href="/dashboard/agents">Go to agents</a></div>{{end}}
+{{if $d.Agents}}<dialog id="add" class="glass"{{if $d.Open}} open{{end}} aria-labelledby="add-title"><form method="post" action="/dashboard/webhooks" class="form" novalidate><h2 id="add-title">Add webhook</h2>{{template "error" $d.Problem}}
+<div><label for="url">URL</label><input id="url" name="url" type="url" value="{{$d.URL}}" placeholder="https://app.example.com/webhooks/mail" required></div>
+<div><label for="agent">Agent</label><select id="agent" name="agent">{{range $d.Agents}}<option value="{{.ID}}"{{if eq .ID $d.Agent}} selected{{end}}>{{.Address}}</option>{{end}}</select></div>
+<fieldset><legend>Events</legend>{{range $d.Events}}<label class="check"><input type="checkbox" name="events" value="{{.}}"{{if eq . "message.received"}} checked{{end}}><span>{{template "event" .}}</span></label>{{end}}</fieldset>
+<div class="actions"><button class="primary">Add webhook</button><button type="button" class="quiet" data-close>Cancel</button></div></form></dialog>{{end}}
+{{end}}

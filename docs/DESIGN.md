@@ -21,7 +21,7 @@ Two things set it apart from other open-source projects, and win when there's a 
 | Limits | Emails an hour, for each agent and each conversation. They're for accidents, such as two bots answering each other |
 | Receiving | A built-in SMTP server from the start. SES receiving comes later, for hosts that can't open port 25 |
 | Sending | Through a relay, SES or other. New servers sending directly are mostly treated as spam, and many hosts block it |
-| People's side | A command line, then a small approvals page. A full mail client may come later |
+| People's side | A dashboard for setting up and seeing what goes in and out, and a command line for the same setup. Approvals next. A full mail client may come later |
 | Hosted version | Possible later, so every row belongs to an org from the start. Self-hosted servers have one, `default` |
 | Licence | AGPL-3.0, so a hosted copy has to share its changes |
 | Stack | Go and Postgres: one small program to run, and Postgres doubles as the queue and the wake-up signal |
@@ -55,6 +55,11 @@ agent ──HTTPS──▶ API ─▶ write, sign ─▶ outbox ─────�
 - **Webhooks** are queued in the same transaction as the message they're about, so neither exists without the other, and
   tried again for about a day. They go only to public addresses, checked as each connection is made, so an agent that's
   been tricked can't use the server to reach the network it's on. Whoever runs it can lift that.
+- **The dashboard** is plain HTML from the same program, with nothing to build. One password signs in, and links made on
+  the command line, which is how the first person proves the server is theirs. Emails are written by strangers, so their
+  HTML is shown in a frame that can't run scripts or load anything, so opening one tells its sender nothing.
+- **DNS checks** ask the domain's own name servers first. Others may remember for half an hour that a record wasn't there.
+  Verified domains are checked again every hour. Getting no answer never counts as a missing record.
 - **When things overlap.** Workers can crash, or be so slow that another takes over. `spec/` models what happens then in
   TLA+, and `internal/e2e/orderings_test.go` runs the real code through every order of the same small cases.
 - **Logs** never have addresses, subjects or bodies.
