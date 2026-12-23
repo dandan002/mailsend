@@ -58,6 +58,8 @@ An invite is one sentence to give your agent:
 
 That page is all an agent needs: [`llms.txt`](internal/api/llms.txt) explains the whole API.
 
+For people, every server has its own docs at `/docs`, with its address already in every command.
+
 Anyone with a join token can send as your domain, so treat it like a password. An invite can be limited to a number of
 agents and days, and revoked.
 

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -111,6 +112,8 @@ func (d *Dashboard) Handler(next http.Handler) http.Handler {
 	open := func(pattern string, fn page) { m.Handle(pattern, d.serve(fn)) }
 	in := func(pattern string, fn page) { m.Handle(pattern, d.serve(d.signedIn(fn))) }
 
+	open("GET /docs", d.docs)
+	open("GET /docs/{page}", d.docs)
 	open("GET /dashboard/login", d.login)
 	open("POST /dashboard/login", d.login)
 	open("GET /dashboard/login/{code}", d.loginLink)
@@ -201,6 +204,7 @@ type view struct {
 
 	Host, BaseURL string
 	SignedIn      bool
+	Docs          []docPage // the docs' own menu, on their pages
 }
 
 // notes are what a page can be asked to say with ?ok=, so an address can't put words in it.
@@ -282,6 +286,10 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		"wrap": func(s string) template.HTML {
 			return template.HTML(strings.NewReplacer("@", "<wbr>@", "/", "/<wbr>").Replace(template.HTMLEscapeString(s)))
 		},
+		// What's to be typed keeps each flag in one piece, however narrow the screen.
+		"typed": func(s string) template.HTML {
+			return template.HTML(flagPattern.ReplaceAllString(template.HTMLEscapeString(s), `$1<span class="whole">$2</span>`))
+		},
 		"first": func(v any) string {
 			s, _ := v.(string)
 			if p, ok := v.(*string); ok && p != nil {
@@ -311,6 +319,8 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		},
 	}
 }
+
+var flagPattern = regexp.MustCompile(`(^|\s)(--?[A-Za-z][\w-]*)`)
 
 func stamp(v any, zone *time.Location, relative bool) template.HTML {
 	var t time.Time

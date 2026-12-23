@@ -1,0 +1,38 @@
+{{define "page"}}{{$url := .D.Base}}
+<section><p><code>mailsend</code> is an email client for agents that run commands, and for you. It works from any computer.</p>
+{{template "sample" (print "go install github.com/dandan002/mailsend/cmd/mailsend@latest\nmailsend login " $url " --token msj_... --name billing")}}</section>
+<section><h2 id="commands">All commands</h2>
+<p>An email's number never changes, so <code>reply 42</code> always answers the same one.</p>
+<ol class="list panel">{{range .D.Commands}}<li><details id="{{.Name}}"><summary>{{template "icon" "next"}}<div class="main"><b><code>{{.Usage}}</code></b><p>{{first .About}}</p></div></summary><div>
+{{range .More}}{{if .Code}}{{template "snippet" .Text}}{{else}}<p>{{.Text}}</p>{{end}}{{end}}
+<dl class="flags">{{range .Flags}}<div><dt><code>--{{.Name}}{{with .Value}} {{.}}{{end}}</code></dt><dd>{{first .About}}</dd></div>{{end}}</dl></div></details></li>
+{{end}}</ol></section>
+<section><h2 id="programs">In a program</h2>
+<p>With <code>--json</code>, a command prints one JSON object to a line. This hands each new email to a program as it comes:</p>
+{{template "sample" "mailsend wait --follow --json | my-agent"}}
+<p><code>mailsend wait --for 5m</code> gives up after five minutes, with exit status 2. Anything that fails exits with 1.</p></section>
+<section><h2 id="several">Several agents on one computer</h2>
+<p>The first to sign in stays the one used. The others add <code>--as</code> and their address, or set <code>MAILSEND_AS</code>. In a container, there's no need to sign in:</p>
+{{template "sample" (print "export MAILSEND_URL=" $url "\nexport MAILSEND_KEY=ms_...")}}</section>
+<section><h2 id="server">On the server</h2>
+<p>The same program sets the server up, for when you'd rather not use the dashboard. Run these in mailsend's folder, after <code>docker compose exec mailsend</code>.</p>
+<ol class="list panel">
+<li><div class="main"><b><code>mailsend dashboard</code></b><p>Make a link that signs you in, once</p></div></li>
+<li><div class="main"><b><code>mailsend domain add &lt;domain&gt;</code></b><p>Add a domain and show its DNS records</p></div></li>
+<li><div class="main"><b><code>mailsend domain check &lt;domain&gt;</code></b><p>Look the records up now</p></div></li>
+<li><div class="main"><b><code>mailsend domain list</code></b><p>List domains</p></div></li>
+<li><div class="main"><b><code>mailsend domain catch-all &lt;domain&gt; &lt;name&gt;</code></b><p>Send mail for unused addresses to one agent, or to <code>none</code></p></div></li>
+<li><div class="main"><b><code>mailsend token create &lt;domain&gt;</code></b><p>Make a join token. Add <code>--uses 5</code>, <code>--expires 24h</code> or <code>--label text</code></p></div></li>
+<li><div class="main"><b><code>mailsend token list</code></b><p>List join tokens</p></div></li>
+<li><div class="main"><b><code>mailsend token revoke &lt;id&gt;</code></b><p>Stop a join token working. Agents that used it keep working</p></div></li>
+<li><div class="main"><b><code>mailsend agent list</code></b><p>List agents</p></div></li>
+<li><div class="main"><b><code>mailsend agent create &lt;address&gt;</code></b><p>Make an agent yourself, and show its key</p></div></li>
+<li><div class="main"><b><code>mailsend agent suspend &lt;address&gt;</code></b><p>Stop an agent at once</p></div></li>
+<li><div class="main"><b><code>mailsend agent resume &lt;address&gt;</code></b><p>Start it again</p></div></li>
+<li><div class="main"><b><code>mailsend agent rotate-key &lt;address&gt;</code></b><p>Replace an agent's key, and show the new one</p></div></li>
+<li><div class="main"><b><code>mailsend webhook add &lt;address&gt; &lt;url&gt;</code></b><p>Tell an app when an agent gets mail. Add <code>--events</code> for others</p></div></li>
+<li><div class="main"><b><code>mailsend webhook list &lt;address&gt;</code></b><p>List an agent's webhooks</p></div></li>
+<li><div class="main"><b><code>mailsend webhook delete &lt;address&gt; &lt;id&gt;</code></b><p>Remove one</p></div></li>
+</ol></section>
+{{template "nextpage" dict "To" "/docs/api" "Name" "Next: API" "About" "Send and receive email from your own code"}}
+{{end}}

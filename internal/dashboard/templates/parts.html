@@ -18,3 +18,8 @@
 {{define "when"}}When {{if .AgentID}}<a href="/dashboard/agents/{{.AgentID}}">{{.Agent}}</a>{{else}}{{.Agent}}{{end}}{{range $i, $e := .Events}}{{if $i}} or{{end}}{{if eq $e "message.received"}} gets mail{{else if eq $e "message.sent"}} sends mail{{else}} can't send{{end}}{{end}}{{end}}
 
 {{define "event"}}{{if eq . "message.received"}}Received{{else if eq . "message.sent"}}Sent{{else if eq . "message.failed"}}Failed{{else if eq . "webhook.test"}}Test{{else}}{{.}}{{end}}{{end}}
+
+{{/* Something to type, with a button that copies it. */}}
+{{define "sample"}}<div class="panel sample copied-from"><span>{{typed .}}</span>{{template "copy" dict "What" "it" "Value" .}}</div>{{end}}
+{{define "snippet"}}<div class="snippet copied-from"><span>{{typed .}}</span>{{template "copy" dict "What" "it" "Value" .}}</div>{{end}}
+{{define "nextpage"}}<section><ol class="list panel"><li><div class="main"><a href="{{.To}}">{{.Name}}</a><p>{{.About}}</p></div>{{template "icon" "next"}}</li></ol></section>{{end}}

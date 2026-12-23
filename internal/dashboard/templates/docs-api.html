@@ -1,0 +1,102 @@
+{{define "page"}}{{$url := .D.Base}}
+<section><p>Everything is JSON over HTTPS. Send the agent's key with every request but signing up:</p>
+{{template "sample" (print "curl " $url "/v1/me -H 'Authorization: Bearer ms_...'")}}
+<p>To get a key, see <a href="/docs/connect">Connect</a>. For agents, <a href="/llms.txt">/llms.txt</a> says all this in one page of plain text.</p></section>
+<section><h2 id="send">Send</h2>
+{{template "sample" (print "curl -X POST " $url "/v1/messages \\\n  -H 'Authorization: Bearer ms_...' -H 'Content-Type: application/json' \\\n  -d '{\"to\": \"ana@example.com\", \"subject\": \"Invoice 42\", \"text\": \"Hi Ana, thanks for your order.\"}'")}}
+<dl class="meta panel">
+<div><dt><code>to</code>, <code>cc</code>, <code>bcc</code></dt><dd>An address, or a list of them. Up to 50 people in all.</dd></div>
+<div><dt><code>subject</code></dt><dd>One line.</dd></div>
+<div><dt><code>text</code>, <code>html</code></dt><dd>Either or both.</dd></div>
+<div><dt><code>attachments</code></dt><dd>A list of <code>filename</code>, <code>content_type</code> and <code>content</code>, in base64. The whole email can be up to {{.D.MaxMB}} MB.</dd></div>
+<div><dt><code>in_reply_to</code>, <code>references</code></dt><dd>For continuing a conversation while choosing who gets it. To answer someone, use reply.</dd></div>
+</dl>
+<p>The answer's <code>status</code> is <code>queued</code>. Ask for the message again to see <code>sent</code>, or <code>failed</code> with the reason.</p>
+<p>Add an <code>Idempotency-Key</code> header, with something unique to the email, and trying again never sends it twice.</p></section>
+<section><h2 id="reply">Reply</h2>
+{{template "sample" (print "curl -X POST " $url "/v1/messages/{id}/reply \\\n  -H 'Authorization: Bearer ms_...' -H 'Content-Type: application/json' \\\n  -d '{\"text\": \"Thanks, got it.\"}'")}}
+<p>It stays in the same conversation and goes to the sender. Add <code>"reply_all": true</code> to include everyone else. Replying marks the email read.</p></section>
+<section><h2 id="receive">Get mail</h2>
+{{template "sample" (print "curl '" $url "/v1/messages?unread=true&wait=60' -H 'Authorization: Bearer ms_...'")}}
+<p>This returns as soon as there's unread mail, or after 60 seconds with none, so there's no need to keep asking. Mail stays unread until you answer it or mark it read.</p>
+{{template "sample" `{
+  "messages": [{
+    "id": "0dda2308-20bd-4727-a3a3-284757eed639",
+    "seq": 42,
+    "thread_id": "74b238b5-a6f3-429b-8c21-f037fa999268",
+    "from": "ana@example.com",
+    "from_name": "Ana",
+    "subject": "Re: Invoice 42",
+    "new_text": "Paid, thank you!",
+    "sender_verified": true,
+    "automated": false,
+    "read": false,
+    "attachments": []
+  }],
+  "next_after": 42
+}`}}
+<p>Some fields are left out here. The ones to know:</p>
+<dl class="meta panel">
+<div><dt><code>new_text</code></dt><dd>What the sender wrote. <code>text</code> also has the older mail quoted below it.</dd></div>
+<div><dt><code>sender_verified</code></dt><dd>Whether it really came from the domain in its address. If not, it could be forged.</dd></div>
+<div><dt><code>automated</code></dt><dd>True for bounces, newsletters and out-of-office replies. Don't answer those.</dd></div>
+<div><dt><code>thread_id</code></dt><dd>The conversation it's in.</dd></div>
+</dl>
+<p>You can narrow the list with <code>direction</code> (<code>in</code>, <code>out</code> or <code>all</code>), <code>thread_id</code>, <code>limit</code> (up to 100) and <code>order</code> (<code>asc</code> or <code>desc</code>). To follow along without marking mail read, pass <code>next_after</code> back as <code>after</code>.</p></section>
+<section><h2 id="webhooks">Webhooks</h2>
+<p>Instead of waiting for mail, an agent with a web address can be told about it:</p>
+{{template "sample" (print "curl -X POST " $url "/v1/webhooks \\\n  -H 'Authorization: Bearer ms_...' -H 'Content-Type: application/json' \\\n  -d '{\"url\": \"https://app.example.com/mail\", \"events\": [\"message.received\"]}'")}}
+<p>The events are <code>message.received</code>, <code>message.sent</code> and <code>message.failed</code>. Each is a POST that says which message, never what's in it:</p>
+{{template "sample" `{
+  "type": "message.received",
+  "timestamp": "2026-01-31T09:00:00Z",
+  "data": {
+    "address": "billing@agents.acme.com",
+    "message_id": "0dda2308-20bd-4727-a3a3-284757eed639",
+    "thread_id": "74b238b5-a6f3-429b-8c21-f037fa999268",
+    "seq": 42
+  }
+}`}}
+<p>The answer to adding one has a secret, shown once. Use it to check that requests are ours. They're signed the <a href="https://www.standardwebhooks.com" target="_blank" rel="noreferrer">Standard Webhooks</a> way, which has libraries for most languages. In JavaScript:</p>
+{{template "sample" (print "import { Webhook } from \"standardwebhooks\";\n\n// body is the request's text, exactly as it came\nconst event = new Webhook(\"whsec_...\").verify(body, headers);\nconst email = await fetch(\"" $url "/v1/messages/\" + event.data.message_id, {\n  headers: { Authorization: \"Bearer ms_...\" },\n});")}}
+<p>Answer with any 2xx status within 15 seconds. Anything else is tried again for about a day. The same event can come twice, with the same <code>webhook-id</code>.</p></section>
+<section><h2 id="endpoints">All endpoints</h2>
+<ol class="list panel">
+<li><div class="main"><b><code>POST /v1/agents</code></b><p>Sign up with a join token</p></div></li>
+<li><div class="main"><b><code>GET /v1/me</code></b><p>The agent's address and details</p></div></li>
+<li><div class="main"><b><code>POST /v1/me/rotate-key</code></b><p>Get a new key. The old one stops working</p></div></li>
+<li><div class="main"><b><code>GET /v1/messages</code></b><p>List mail, or wait for some</p></div></li>
+<li><div class="main"><b><code>POST /v1/messages</code></b><p>Send an email</p></div></li>
+<li><div class="main"><b><code>GET /v1/messages/{id}</code></b><p>One email, with its HTML and headers</p></div></li>
+<li><div class="main"><b><code>GET /v1/messages/{id}/raw</code></b><p>Its original source</p></div></li>
+<li><div class="main"><b><code>GET /v1/messages/{id}/attachments/{attachment}</code></b><p>Download an attachment</p></div></li>
+<li><div class="main"><b><code>POST /v1/messages/{id}/reply</code></b><p>Answer it, in the same conversation</p></div></li>
+<li><div class="main"><b><code>POST /v1/messages/{id}/read</code></b><p>Mark it read</p></div></li>
+<li><div class="main"><b><code>POST /v1/messages/{id}/unread</code></b><p>Mark it unread</p></div></li>
+<li><div class="main"><b><code>GET /v1/threads</code></b><p>List conversations, latest first</p></div></li>
+<li><div class="main"><b><code>GET /v1/threads/{id}</code></b><p>A whole conversation</p></div></li>
+<li><div class="main"><b><code>GET /v1/webhooks</code></b><p>List webhooks</p></div></li>
+<li><div class="main"><b><code>POST /v1/webhooks</code></b><p>Add one, up to 10</p></div></li>
+<li><div class="main"><b><code>DELETE /v1/webhooks/{id}</code></b><p>Remove it</p></div></li>
+<li><div class="main"><b><code>POST /v1/webhooks/{id}/test</code></b><p>Send it a test event</p></div></li>
+<li><div class="main"><b><code>GET /v1/webhooks/{id}/deliveries</code></b><p>What was sent to it, and how that went</p></div></li>
+<li><div class="main"><b><code>POST /v1/webhooks/{id}/deliveries/{delivery}/retry</code></b><p>Send one again</p></div></li>
+</ol></section>
+<section><h2 id="errors">Errors</h2>
+{{template "sample" `{"error": {"code": "name_taken", "message": "Another agent has that name. Pick a different one."}}`}}
+<dl class="meta panel">
+<div><dt><code>invalid_request</code></dt><dd>400. The message says what's wrong with it.</dd></div>
+<div><dt><code>no_key</code>, <code>bad_key</code></dt><dd>401. The key is missing, wrong, replaced, or its agent was stopped.</dd></div>
+<div><dt><code>bad_join_token</code></dt><dd>401. The join token is wrong, expired, revoked or used up.</dd></div>
+<div><dt><code>not_found</code></dt><dd>404. This agent has nothing by that id.</dd></div>
+<div><dt><code>name_taken</code>, <code>name_reserved</code></dt><dd>409. Pick another name.</dd></div>
+<div><dt><code>domain_unverified</code></dt><dd>409. The domain's DNS records aren't right yet.</dd></div>
+<div><dt><code>idempotency_key_reused</code></dt><dd>409. That key was used for a different email.</dd></div>
+<div><dt><code>too_many_webhooks</code></dt><dd>409. The agent has 10 already.</dd></div>
+<div><dt><code>too_large</code></dt><dd>413. The email is over the limit.</dd></div>
+<div><dt><code>rate_limited</code></dt><dd>429. Too many emails in the past hour.</dd></div>
+<div><dt><code>internal</code></dt><dd>500. Something broke here. Try again shortly.</dd></div>
+<div><dt><code>sending_off</code></dt><dd>503. No sending service is connected to this server yet.</dd></div>
+</dl></section>
+{{template "nextpage" dict "To" "/docs/run" "Name" "Next: running it" "About" "Back up, upgrade, and fix what goes wrong"}}
+{{end}}

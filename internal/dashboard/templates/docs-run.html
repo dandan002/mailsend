@@ -1,0 +1,41 @@
+{{define "page"}}
+<section><p>Run these on the server, in mailsend's folder.</p></section>
+<section><h2 id="locked-out">Locked out of the dashboard</h2>
+<p>This prints a new sign-in link:</p>
+{{template "sample" "docker compose exec mailsend mailsend dashboard"}}</section>
+<section><h2 id="upgrade">Upgrade</h2>
+{{template "sample" "git pull\ndocker compose --profile https up -d --build --wait"}}
+<p>Back up first. Mail sent to you while it restarts isn't lost: other servers try again.</p></section>
+<section><h2 id="backup">Back up</h2>
+<p>There are two things to keep: the database, and the key that unlocks the secrets in it.</p>
+{{template "sample" "docker compose exec -T db pg_dump -U mailsend mailsend > mailsend.sql\ndocker compose cp mailsend:/data/secret.key secret.key"}}
+<p>Keep them apart, since together they can send as your domain. To restore them on a new server, before starting it for the first time:</p>
+{{template "sample" "echo \"MAILSEND_SECRET_KEY=$(cat secret.key)\" >> .env\ndocker compose up -d --wait db\ndocker compose exec -T db psql -U mailsend mailsend < mailsend.sql\ndocker compose --profile https up -d --wait"}}</section>
+<section><h2 id="stop">Stop an agent</h2>
+<p>Open it in the dashboard and press Stop. Its key stops working at once, new mail to it is refused, and mail waiting to go out isn't sent.</p></section>
+<section><h2 id="limits">Limits</h2>
+<p>On this server, an agent can send {{if .D.PerHour}}{{num .D.PerHour}} emails an hour{{else}}any number of emails{{end}}{{if .D.PerThread}}, and {{num .D.PerThread}} in one conversation{{end}}. That keeps an agent that's stuck, or two answering each other, from hurting your domain's reputation. You can change it <a href="#settings">below</a>.</p></section>
+<section><h2 id="problems">When something's wrong</h2>
+<ol class="list panel">
+<li><div class="main"><b>No mail arrives</b><p>Check the domain's page in the dashboard for records to fix. If they're right, ask your host whether it blocks incoming port 25; some do.</p></div></li>
+<li><div class="main"><b>Mail isn't sent</b><p>Open the email in the dashboard to see why. With a new Amazon SES account, it's most often that the address isn't verified there.</p></div></li>
+<li><div class="main"><b>Every sender is unverified</b><p>If SPF always says none, mailsend can't see where mail comes from. Docker Desktop and some load balancers hide the sender's address. Docker on Linux doesn't.</p></div></li>
+<li><div class="main"><b>No certificate</b><p>The name has to point at the server before it starts. Once it does, run <code>docker compose --profile https restart https</code>.</p></div></li>
+</ol></section>
+<section><h2 id="settings">Settings</h2>
+<p>These go in <code>.env</code>, one to a line, such as <code>MAILSEND_MAX_MESSAGE_MB=10</code>. Then run <code>docker compose --profile https up -d</code>. Only the first is needed.</p>
+<ol class="list panel">
+<li><div class="main"><b><code>MAILSEND_HOSTNAME</code></b><p>The server's public name, which MX records point to.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_BASE_URL</code></b><p>Where agents reach it, if that isn't https and the name above.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_SENDS_PER_HOUR</code></b><p>The most emails an agent can send in an hour. 200 unless you change it, and 0 is no limit.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_SENDS_PER_THREAD_HOUR</code></b><p>The most in one conversation. 20 unless you change it.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_MAX_MESSAGE_MB</code></b><p>The largest email, in or out. 25 unless you change it.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_DASHBOARD</code></b><p>Set it to false to turn off the dashboard, and these docs.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_SECRET_KEY</code></b><p>Unlocks the secrets in the database: 32 bytes, in base64. Without it, one is made and kept in <code>/data/secret.key</code>.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_RELAY_HOST</code>, <code>MAILSEND_RELAY_PORT</code>, <code>MAILSEND_RELAY_USER</code>, <code>MAILSEND_RELAY_PASS</code>, <code>MAILSEND_RELAY_TLS</code></b><p>The sending service, in place of the one set in the dashboard. TLS is starttls, tls or none.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_SPF</code></b><p>The SPF record to suggest, for services other than Amazon SES.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_TLS_CERT</code>, <code>MAILSEND_TLS_KEY</code></b><p>A certificate for receiving mail. Without one it's self-signed, which mail servers accept.</p></div></li>
+<li><div class="main"><b><code>MAILSEND_ALLOW_PRIVATE_WEBHOOKS</code></b><p>Set it to true to let webhooks use http and private addresses, for an app beside mailsend. Only do that if you trust the agents.</p></div></li>
+<li><div class="main"><b><code>POSTGRES_PASSWORD</code></b><p>The database's password. It can only be reached from inside Docker, so there's no need to set it. If you do, do it before the first start.</p></div></li>
+</ol></section>
+{{end}}

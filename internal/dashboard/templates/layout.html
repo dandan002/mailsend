@@ -14,14 +14,33 @@
 <script src="{{static "app.js"}}" defer></script>
 <script src="{{static "glass.js"}}" defer></script>
 </head>
-<body{{if not .SignedIn}} class="outside"{{end}}>
+<body{{if not (or .SignedIn .Docs)}} class="outside"{{end}}>
 <p class="sr" role="status" id="said"></p>
-{{- if .SignedIn}}
+{{- if .Docs}}
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+  <header class="side glass">
+    <a class="brand" href="/docs">{{template "mark"}}mailsend</a>
+    <nav class="bar" aria-label="Docs">
+      {{range .Docs}}{{template "nav" dict "At" $.Nav "ID" .ID "Name" .Name "To" .Path}}
+      {{end}}</nav>
+    <div class="foot">
+      <a href="/dashboard">{{template "icon" "back"}}<span>Dashboard</span></a>
+      <a href="https://github.com/dandan002/mailsend" target="_blank" rel="noreferrer">{{template "icon" "external"}}<span>Source</span></a>
+      <p class="host">{{.Host}}</p>
+    </div>
+  </header>
+  <main id="main" class="docs" tabindex="-1">
+    <div class="top"><h1>{{.Title}}</h1><div class="actions"><a class="button" href="/dashboard">Dashboard</a></div></div>
+    {{template "page" .}}
+  </main>
+</div>
+{{- else if .SignedIn}}
 <a class="skip" href="#main">Skip to content</a>
 <div class="app">
   <header class="side glass">
     <a class="brand" href="/dashboard">{{template "mark"}}mailsend</a>
-    <nav aria-label="Dashboard">
+    <nav class="bar" aria-label="Dashboard">
       {{template "nav" dict "At" .Nav "ID" "overview" "Name" "Overview" "To" "/dashboard"}}
       {{template "nav" dict "At" .Nav "ID" "emails" "Name" "Emails" "To" "/dashboard/emails"}}
       {{template "nav" dict "At" .Nav "ID" "agents" "Name" "Agents" "To" "/dashboard/agents"}}
@@ -32,7 +51,7 @@
       {{$rest := or (eq .Nav "webhooks") (eq .Nav "sending") (eq .Nav "settings")}}<button type="button" class="more" popovertarget="more"{{if $rest}} aria-current="true"{{end}}>{{if $rest}}<i class="here"></i>{{end}}{{template "icon" "more"}}<span>More</span></button>
     </nav>
     <div class="foot">
-      <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}<span>Docs</span></a>
+      <a href="/docs">{{template "icon" "docs"}}<span>Docs</span></a>
       <form method="post" action="/dashboard/logout"><button>{{template "icon" "logout"}}<span>Sign out</span></button></form>
       <p class="host">{{.Host}}</p>
     </div>
@@ -41,7 +60,7 @@
     <a href="/dashboard/webhooks"{{if eq .Nav "webhooks"}} aria-current="page"{{end}}>{{if eq .Nav "webhooks"}}{{template "icon" "webhooks-on"}}{{else}}{{template "icon" "webhooks"}}{{end}}Webhooks</a>
     <a href="/dashboard/sending"{{if eq .Nav "sending"}} aria-current="page"{{end}}>{{if eq .Nav "sending"}}{{template "icon" "sending-on"}}{{else}}{{template "icon" "sending"}}{{end}}Sending</a>
     <a href="/dashboard/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{if eq .Nav "settings"}}{{template "icon" "settings-on"}}{{else}}{{template "icon" "settings"}}{{end}}Settings</a>
-    <a href="https://github.com/dandan002/mailsend#readme" target="_blank" rel="noreferrer">{{template "icon" "docs"}}Docs</a>
+    <a href="/docs">{{template "icon" "docs"}}Docs</a>
     <form method="post" action="/dashboard/logout"><button>{{template "icon" "logout"}}Sign out</button></form>
   </div>
   <main id="main" tabindex="-1">
