@@ -95,12 +95,13 @@ func chart(days []store.Day) (bars []bar, top, in, out int) {
 	}
 	// A round number at the top, whose half is whole.
 	top = 4
-	for _, n := range []int{4, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000} {
-		if top = n; n >= most {
-			break
+	for unit := 1; top < most; unit *= 10 {
+		for _, n := range []int{4, 6, 8, 10, 12, 16, 20, 30} {
+			if top = n * unit; top >= most {
+				break
+			}
 		}
 	}
-	top = max(top, most)
 	for i, day := range days {
 		bars = append(bars, bar{day.Date, day.Received, day.Sent, 100 * float64(day.Received) / float64(top), 100 * float64(day.Sent) / float64(top), i%3 == 1 || i == len(days)-1})
 	}
@@ -499,19 +500,30 @@ func (d *Dashboard) sendTest(w http.ResponseWriter, r *http.Request) error {
 	}
 	m, err := d.api.Send(r.Context(), ag, r.PostFormValue("to"), "A test from mailsend", "Sending works from "+ag.Address+".\n\nReply to test receiving.")
 	if err != nil {
-		msg, known := api.Explain(err)
+		msg, known := explained(err)
 		if !known {
 			return err
 		}
 		now := d.sending.Get()
 		return d.renderSending(w, r, http.StatusBadRequest, sendingForm{Provider: providerOf(now), TestProblem: msg, TestFrom: ag.ID, TestTo: r.PostFormValue("to")}, "", "", false)
 	}
-	return done(w, r, "/dashboard/emails/"+m.ID, "test-queued")
+	return done(w, r, "/dashboard/emails/"+m.ID, "")
+}
+
+// explained is an error from the API in the words of a form, which has labels and not field names.
+func explained(err error) (string, bool) {
+	msg, known := api.Explain(err)
+	for field, label := range map[string]string{"url ": "The URL ", "name ": "The address ", "display_name ": "The display name "} {
+		if rest, ok := strings.CutPrefix(msg, field); ok {
+			return label + rest, known
+		}
+	}
+	return msg, known
 }
 
 func sentence(err error) string {
 	s := err.Error()
-	if msg, known := api.Explain(err); known {
+	if msg, known := explained(err); known {
 		return msg
 	}
 	if s == "" {

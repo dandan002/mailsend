@@ -14,14 +14,14 @@
 
 {{define "status"}}{{if eq . "received"}}<span class="status">Received</span>{{else if eq . "sent"}}<span class="status">Sent</span>{{else if eq . "queued"}}<span class="status wait shimmer">Waiting</span>{{else}}<span class="status bad">Failed</span>{{end}}{{end}}
 
-{{define "verified"}}{{if and .VerifiedAt .RecordsWrong}}<span class="status wait">Verified, {{count .RecordsWrong "record"}} to fix</span>{{else if .VerifiedAt}}<span class="status good">Verified</span>{{else}}<span class="status wait">Waiting for DNS</span>{{end}}{{end}}
+{{define "verified"}}{{if and .VerifiedAt .RecordsWrong}}<span class="status wait">{{count .RecordsWrong "DNS record"}} to fix</span>{{else if .VerifiedAt}}<span class="status good">Verified</span>{{else}}<span class="status wait">Waiting for DNS</span>{{end}}{{end}}
 
 {{define "emailrows"}}<div class="scroll"><table class="emails">
 <thead><tr><th>Status</th><th class="from">{{if .ForAgent}}With{{else}}From{{end}}</th>{{if not .ForAgent}}<th class="wide">To</th>{{end}}<th>Subject</th><th class="end">When</th></tr></thead>
 <tbody{{if .Live}} data-live="emails"{{end}}>{{$for := .ForAgent}}{{range .Emails}}<tr data-href="/dashboard/emails/{{.ID}}">
 <td>{{template "status" .Status}}</td>
 {{if $for}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}{{else}}{{join .To ", "}}{{end}}</td>
-{{else}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}{{else}}<span class="to-phone">To {{join .To ", "}}</span><span>{{.From}}</span>{{end}}</td>
+{{else}}<td class="who">{{if eq .Direction "in"}}{{or .FromName .From}}<span class="on-phone"> to {{.Agent}}</span>{{else}}<span class="to-phone">To {{join .To ", "}}</span><span>{{.From}}</span>{{end}}</td>
 <td class="who wide">{{if eq .Direction "in"}}{{.Agent}}{{else}}{{join .To ", "}}{{end}}</td>{{end}}
 <td class="subject"><div><a href="/dashboard/emails/{{.ID}}">{{or .Subject "(no subject)"}}</a>{{if .Attachments}}<span class="aside" title="{{count .Attachments "attachment"}}">{{template "icon" "paperclip"}} {{.Attachments}}</span>{{end}}{{if .Automated}}<span class="aside">automated</span>{{end}}{{if and .Refused (ne .Status "failed")}}<span class="aside wait">{{.Refused}} refused</span>{{end}}</div>{{if .Reason}}<p class="why">{{(why .Reason).Short}}</p>{{end}}</td>
 <td class="end">{{ago .CreatedAt}}</td></tr>{{end}}</tbody></table></div>{{end}}

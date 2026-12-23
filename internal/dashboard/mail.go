@@ -212,6 +212,16 @@ func (d *Dashboard) agentList(w http.ResponseWriter, r *http.Request, status int
 		}
 		invites = append(invites, i)
 	}
+	// The ones that still work first.
+	slices.SortStableFunc(invites, func(a, b invite) int {
+		switch {
+		case (a.State == "open") == (b.State == "open"):
+			return 0
+		case a.State == "open":
+			return -1
+		}
+		return 1
+	})
 	domains, err := d.store.Domains(ctx, d.org)
 	if err != nil {
 		return err
@@ -301,7 +311,7 @@ func (d *Dashboard) createAgent(w http.ResponseWriter, r *http.Request) error {
 	display := line(r.PostFormValue("display_name"), 100)
 	a, key, err := ops.CreateAgent(r.Context(), d.store, dom, r.PostFormValue("name"), display)
 	if err != nil {
-		msg, known := api.Explain(err)
+		msg, known := explained(err)
 		if !known {
 			return err
 		}
@@ -387,7 +397,7 @@ func (d *Dashboard) addWebhook(w http.ResponseWriter, r *http.Request) error {
 	}
 	hook, key, err := api.AddWebhook(r.Context(), d.cfg, d.store, d.box, a, strings.TrimSpace(r.PostFormValue("url")), r.PostForm["events"])
 	if err != nil {
-		msg, known := api.Explain(err)
+		msg, known := explained(err)
 		if !known {
 			return err
 		}
@@ -408,7 +418,7 @@ func (d *Dashboard) webhook(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return d.render(w, r, http.StatusOK, "webhook", view{Nav: "webhooks", Title: "Webhook", D: map[string]any{"Hook": hook, "Deliveries": ds}})
+	return d.render(w, r, http.StatusOK, "webhook", view{Nav: "webhooks", Title: "Webhook", D: map[string]any{"Hook": hook, "Deliveries": ds, "Settled": slices.ContainsFunc(ds, func(v store.Delivery) bool { return v.Status != "pending" })}})
 }
 
 func (d *Dashboard) changeWebhook(w http.ResponseWriter, r *http.Request) error {
@@ -421,7 +431,7 @@ func (d *Dashboard) changeWebhook(w http.ResponseWriter, r *http.Request) error 
 		if _, err := d.store.TestWebhook(r.Context(), hook.AgentID, hook.ID); err != nil {
 			return err
 		}
-		return done(w, r, "/dashboard/webhooks/"+hook.ID, "webhook-tested")
+		return done(w, r, "/dashboard/webhooks/"+hook.ID, "")
 	case "delete":
 		if err := d.store.DeleteWebhook(r.Context(), hook.AgentID, hook.ID); err != nil {
 			return err
@@ -439,7 +449,7 @@ func (d *Dashboard) retryDelivery(w http.ResponseWriter, r *http.Request) error 
 	if _, err := d.store.RetryDelivery(r.Context(), hook.AgentID, hook.ID, r.PathValue("delivery")); err != nil {
 		return err
 	}
-	return done(w, r, "/dashboard/webhooks/"+hook.ID, "retried")
+	return done(w, r, "/dashboard/webhooks/"+hook.ID, "")
 }
 
 func (d *Dashboard) settings(w http.ResponseWriter, r *http.Request) error {

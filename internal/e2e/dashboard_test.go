@@ -290,7 +290,9 @@ func TestDashboardSetup(t *testing.T) {
 	has(t, b.get("/dashboard/domains"), "Verified")
 	// Verified isn't the whole story when a record has gone since.
 	e.dns.set("mx:agents.b.example", "")
-	has(t, b.get(at+"/records"), "Verified, 1 record to fix")
+	has(t, b.get(at+"/records"), "1 DNS record to fix")
+	has(t, b.get("/dashboard/domains"), "1 DNS record to fix")
+	has(t, b.get("/dashboard"), "agents.b.example has 1 DNS record to fix")
 	// Skipping DNS is only for a server nobody else can reach.
 	if res, _ := b.post(at+"/skip-dns", nil); res.StatusCode != 404 {
 		t.Errorf("skip-dns: %d", res.StatusCode)
@@ -349,7 +351,13 @@ func TestDashboardSteps(t *testing.T) {
 	b := e.signedIn()
 	must(t, e.store.DeleteDomain(context.Background(), e.domain.OrgID, e.domain.ID))
 	has(t, b.get("/dashboard"), "Set up mailsend", `name="domain"`)
-	res, page := b.post("/dashboard/domains", url.Values{"domain": {"agents.c.example"}})
+	// A mistake is put right where it was made, and nothing there refreshes into sending the form again.
+	res, page := b.post("/dashboard/domains", url.Values{"domain": {"not a domain"}, "from": {"setup"}})
+	if res.StatusCode != 400 || strings.Contains(page, "data-live") {
+		t.Errorf("%d", res.StatusCode)
+	}
+	has(t, page, "Set up mailsend", `value="not a domain"`, "isn&#39;t a domain name")
+	res, page = b.post("/dashboard/domains", url.Values{"domain": {"agents.c.example"}, "from": {"setup"}})
 	if res.Request.URL.Path != "/dashboard" {
 		t.Errorf("the first domain led to %s", res.Request.URL)
 	}
@@ -358,7 +366,17 @@ func TestDashboardSteps(t *testing.T) {
 	if res.Request.URL.Path != "/dashboard" {
 		t.Errorf("connecting led to %s", res.Request.URL)
 	}
-	has(t, page, "Sending connected", `class="button primary" href="/dashboard/domains/`)
+	has(t, page, "Sending connected", `class="button primary" href="/dashboard/domains/`, "Create invite")
+	// An invite that's out is waited for, not made again.
+	d, err := e.store.Domain(context.Background(), e.domain.OrgID, "agents.c.example")
+	must(t, err)
+	_, page = b.post("/dashboard/invites", url.Values{"domain": {d.ID}, "uses": {"1"}, "days": {"7"}})
+	has(t, page, "data-join", "Works once agents.c.example is verified.")
+	page = b.get("/dashboard")
+	has(t, page, "Waiting for an agent to use it.")
+	if strings.Contains(page, "Create invite") {
+		t.Error("another invite is offered")
+	}
 }
 
 func TestDashboardMail(t *testing.T) {

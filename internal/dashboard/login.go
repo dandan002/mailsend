@@ -151,7 +151,7 @@ func (d *Dashboard) password(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	v := view{Title: "Change password", D: map[string]any{"First": hash == nil}}
+	v := view{Nav: "settings", Title: "Change password", D: map[string]any{"First": hash == nil}}
 	if hash == nil {
 		v.Title = "Set a password"
 	}

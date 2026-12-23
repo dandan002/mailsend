@@ -23,7 +23,7 @@
 {{else}}
 <div class="head"><h1>Overview</h1><div class="actions"><a class="button primary" href="/dashboard/agents?invite">{{template "icon" "plus"}}Invite agent</a></div></div>
 {{end}}
-{{range $d.Domains}}{{if and .VerifiedAt .RecordsWrong}}<div class="bar"><div><h2>{{.Name}} has {{count .RecordsWrong "DNS record"}} to fix</h2><p>Mail may not arrive until then.</p></div><a class="button" href="/dashboard/domains/{{.ID}}">View records</a></div>{{end}}{{end}}
+{{range $d.Domains}}{{if and .VerifiedAt .RecordsWrong}}<div class="bar"><div><h2>{{.Name}} has {{count .RecordsWrong "DNS record"}} to fix</h2><p>Mail to or from it can fail until then.</p></div><a class="button" href="/dashboard/domains/{{.ID}}">View records</a></div>{{end}}{{end}}
 {{if $d.Bars}}
 <section class="volume" aria-label="Mail in the last 14 days">
   <dl class="figures" data-live="figures">

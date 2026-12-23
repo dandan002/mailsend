@@ -41,6 +41,7 @@
     {{template "page" .}}
   </main>
 </div>
+<dialog id="sure" aria-labelledby="sure-title"><form method="dialog" class="form"><div class="ask"><h2 id="sure-title"></h2><p class="lead"></p></div><div class="actions"><button value="yes" class="danger"></button><button value="" class="quiet" autofocus>Cancel</button></div></form></dialog>
 {{- else}}
 <main id="main" class="door">{{template "page" .}}</main>
 {{- end}}

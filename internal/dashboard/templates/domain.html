@@ -14,7 +14,7 @@
 {{end}}
 
 {{define "records"}}{{$d := .D}}{{$ok := $d.Domain.VerifiedAt}}
-<div class="summary"><p role="status">{{if and $ok $d.Missing}}<span class="status wait">Verified, {{count $d.Missing "record"}} to fix</span>{{else if $ok}}<span class="status good">Verified</span>{{else}}<span class="status wait shimmer">Waiting for DNS</span>{{end}}</p>
+<div class="summary"><p role="status">{{if and $ok $d.Missing}}<span class="status wait">{{count $d.Missing "DNS record"}} to fix</span>{{else if $ok}}<span class="status good">Verified</span>{{else}}<span class="status wait shimmer">Waiting for DNS</span>{{end}}</p>
 <p class="lead">{{if not $d.Checked}}Checking…{{else if $d.Missing}}Add these to {{or $d.Zone "your domain"}}{{if $d.ProviderLink}} in <a href="{{$d.ProviderLink}}" target="_blank" rel="noreferrer">{{$d.Provider}}{{template "icon" "external"}}</a>{{else if $d.Provider}} in {{$d.Provider}}{{end}}. It can take an hour, and you can close this page.{{end}}</p></div>
 <div class="records">
 {{range $n, $r := $d.Records}}{{$need := "recommended"}}{{if .Required}}{{$need = "required"}}{{else if eq .Type "MX"}}{{$need = "needed to receive"}}{{end}}<section class="{{.State}}">

@@ -213,13 +213,10 @@ var notes = map[string]string{
 	"catch-all":       "Catch-all on",
 	"catch-all-off":   "Catch-all off",
 	"webhook-deleted": "Webhook removed",
-	"webhook-tested":  "Test queued",
-	"retried":         "Resending",
 	"sending-saved":   "Sending connected",
 	"sending-forced":  "Saved without checking. Send a test to confirm.",
 	"sending-off":     "Sending off. Waiting mail goes out when it's back on.",
 	"password":        "Password saved",
-	"test-queued":     "Test queued",
 }
 
 func (d *Dashboard) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) error {
@@ -276,6 +273,7 @@ func (d *Dashboard) funcs(zone *time.Location) template.FuncMap {
 		"at":       func(t any) template.HTML { return stamp(t, zone, false) },
 		"join":     strings.Join,
 		"count":    count,
+		"soon":     func(t *time.Time) bool { return time.Until(*t) < time.Minute },
 		"why":      explain,
 		"domainof": func(address string) string { return address[strings.LastIndex(address, "@")+1:] },
 		"first": func(v any) string {

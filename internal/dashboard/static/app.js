@@ -39,10 +39,20 @@
   on("click", "dialog", (d, e) => { if (e.target === d) d.close(); });
   for (const d of document.querySelectorAll("dialog[open]")) { d.close(); d.showModal(); }
 
-  on("submit", "form[data-confirm]", (f, e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
+  // Asking first: what happens, and a button that says so.
+  const sure = document.getElementById("sure");
+  on("submit", "form[data-confirm]", (f, e) => {
+    if (f.dataset.agreed) return delete f.dataset.agreed;
+    e.preventDefault();
+    const [title, ...rest] = f.dataset.confirm.split(/(?<=\?) /), yes = sure.querySelector(".danger");
+    sure.querySelector("h2").textContent = title; sure.querySelector("p").textContent = rest.join(" "); yes.textContent = e.submitter.textContent.trim();
+    sure.returnValue = "";
+    sure.onclose = () => { if (sure.returnValue === "yes") { f.dataset.agreed = "1"; f.requestSubmit(e.submitter); } };
+    sure.showModal();
+  });
   on("submit", "form", (f, e) => {
     const b = e.submitter;
-    if (e.defaultPrevented || f.method !== "post") return;
+    if (e.defaultPrevented || f.getAttribute("method") !== "post") return;
     // Pressing twice shouldn't do it twice.
     if (f.dataset.sent) return e.preventDefault();
     f.dataset.sent = "1";

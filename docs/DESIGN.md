@@ -59,6 +59,7 @@ agent ──HTTPS──▶ API ─▶ write, sign ─▶ outbox ─────�
   the command line, which is how the first person proves the server is theirs. Emails are written by strangers, so their
   HTML is shown in a frame that can't run scripts or load anything, so opening one tells its sender nothing.
 - **DNS checks** ask the domain's own name servers first. Others may remember for half an hour that a record wasn't there.
+  Verified domains are checked again every hour. Getting no answer never counts as a missing record.
 - **When things overlap.** Workers can crash, or be so slow that another takes over. `spec/` models what happens then in
   TLA+, and `internal/e2e/orderings_test.go` runs the real code through every order of the same small cases.
 - **Logs** never have addresses, subjects or bodies.

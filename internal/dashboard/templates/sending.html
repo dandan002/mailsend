@@ -1,6 +1,6 @@
 {{define "page"}}{{$d := .D}}{{$f := $d.Form}}
 <div class="head"><h1>Sending</h1></div>
-{{if $d.On}}<div class="bar"><div><h2>{{$d.Name}}</h2><p>{{$d.Now.Host}}:{{$d.Now.Port}}{{if $d.Now.User}}, {{$d.Now.User}}{{end}}</p>{{if $d.FromEnv}}<p>Set by environment variables.</p>{{end}}</div>
+{{if $d.On}}<div class="bar"><div>{{if eq $d.Name $d.Now.Host}}<h2>{{$d.Now.Host}}:{{$d.Now.Port}}</h2>{{with $d.Now.User}}<p>{{.}}</p>{{end}}{{else}}<h2>{{$d.Name}}</h2><p>{{$d.Now.Host}}:{{$d.Now.Port}}{{if $d.Now.User}}, {{$d.Now.User}}{{end}}</p>{{end}}{{if $d.FromEnv}}<p>Set by environment variables.</p>{{end}}</div>
 {{if not (or $d.FromEnv $d.Editing)}}<div class="actions"><a class="button" href="/dashboard/sending?edit">Change</a><form method="post" action="/dashboard/sending" data-confirm="Turn off sending? Agents will only receive mail."><button name="off" value="1" class="red">Turn off</button></form></div>{{end}}</div>{{end}}
 
 {{if and $d.Editing (not $d.FromEnv)}}
