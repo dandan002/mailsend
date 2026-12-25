@@ -172,6 +172,11 @@ func TestCommandLine(t *testing.T) {
 		t.Errorf("got %q", conv)
 	}
 
+	// A saved email can be passed on.
+	eml := filepath.Join(dir, "saved.eml")
+	must(t, os.WriteFile(eml, []byte("From: x\r\n\r\nx"), 0o600))
+	s.run("send", "ana@x.example", "--subject", "Look at this", "Hi", "--attach", eml)
+
 	// Sending: from standard input, to several, and when some or all are refused.
 	out, _, err = s.try("From a file\n", "send", "ana@x.example,bo@x.example", "--cc", "cy@x.example", "--subject", "Report")
 	if must(t, err); !strings.HasPrefix(out, "Sent to ana@x.example, bo@x.example, cy@x.example (") {

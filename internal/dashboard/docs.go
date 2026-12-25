@@ -1,9 +1,13 @@
 package dashboard
 
 import (
+	"bytes"
 	"cmp"
+	"embed"
 	"net/http"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dandan002/mailsend/internal/cli"
@@ -21,9 +25,10 @@ var docPages = []docPage{
 	{"run", "Run", "Running it", "/docs/run"},
 }
 
-type docLang struct{ ID, Name string }
+// docLang is a language the examples are in, and its client.
+type docLang struct{ ID, Name, Client string }
 
-var docLangs = []docLang{{"javascript", "JavaScript"}, {"python", "Python"}}
+var docLangs = []docLang{{"javascript", "JavaScript", "mailsend.mjs"}, {"python", "Python", "mailsend.py"}}
 
 // passage is a stretch of help: something to read, or something to type.
 type passage struct {
@@ -36,8 +41,22 @@ type docCommand struct {
 	More []passage
 }
 
+// clients are small libraries for calling the API, each one file. They come with this server's address in them.
+//
+//go:embed client/*
+var clients embed.FS
+
 func (d *Dashboard) docs(w http.ResponseWriter, r *http.Request) error {
 	id := cmp.Or(r.PathValue("page"), docPages[0].ID)
+	if file, err := clients.ReadFile("client/" + id); err == nil {
+		kind := "text/x-python; charset=utf-8"
+		if path.Ext(id) == ".mjs" {
+			kind = "text/javascript; charset=utf-8"
+		}
+		w.Header().Set("Content-Type", kind)
+		w.Write(bytes.Replace(file, []byte(`"https://mail.example.com"`), []byte(strconv.Quote(d.cfg.BaseURL)), 1))
+		return nil
+	}
 	i := slices.IndexFunc(docPages, func(p docPage) bool { return p.ID == id })
 	if i < 0 {
 		return store.ErrNotFound
@@ -50,15 +69,13 @@ func (d *Dashboard) docs(w http.ResponseWriter, r *http.Request) error {
 	} else if c, err := r.Cookie("lang"); err == nil {
 		lang = c.Value
 	}
-	if !slices.ContainsFunc(docLangs, known) {
-		lang = docLangs[0].ID
-	}
+	at := max(0, slices.IndexFunc(docLangs, known))
 	var commands []docCommand
 	for _, c := range cli.Docs() {
 		commands = append(commands, docCommand{c, passages(strings.ReplaceAll(c.More, "https://mail.example.com", d.cfg.BaseURL))})
 	}
 	return d.render(w, r, http.StatusOK, "docs-"+id, view{Nav: id, Title: docPages[i].Title, Docs: docPages, D: map[string]any{
-		"Base": d.cfg.BaseURL, "Lang": lang, "Langs": docLangs, "Commands": commands, "MaxMB": d.cfg.MaxMessageBytes >> 20, "PerHour": d.cfg.SendsPerHour, "PerThread": d.cfg.SendsPerThreadHour,
+		"Base": d.cfg.BaseURL, "Lang": docLangs[at].ID, "Client": docLangs[at].Client, "Langs": docLangs, "Commands": commands, "MaxMB": d.cfg.MaxMessageBytes >> 20, "PerHour": d.cfg.SendsPerHour, "PerThread": d.cfg.SendsPerThreadHour,
 	}})
 }
 

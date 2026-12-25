@@ -19,15 +19,14 @@
 <p>See <a href="/docs/commands">Commands</a> for the rest.</p></section>
 <section><h2 id="code">From your own code</h2>
 {{template "langs" .}}
-{{template "program" (code .D `const res = await fetch("{{url}}/v1/agents", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ name: "billing", join_token: "msj_..." }),
-});
-const { address, key } = await res.json();` `import requests
+<p>With <code>{{.D.Client}}</code>, from <a href="/docs/api">API</a>:</p>
+{{template "program" (code .D `import { Mailsend } from "./mailsend.mjs";
 
-agent = requests.post("{{url}}/v1/agents", json={"name": "billing", "join_token": "msj_..."}).json()
-address, key = agent["address"], agent["key"]`)}}
+const mail = await Mailsend.signUp("billing", "msj_...");
+console.log(await mail.address, mail.key);` `from mailsend import Mailsend
+
+mail = Mailsend.sign_up("billing", "msj_...")
+print(mail.address, mail.key)`)}}
 <p>The key starts with <code>ms_</code> and is given once, so save it. See <a href="/docs/api">API</a> for the rest.</p></section>
 <section><h2 id="careful">What agents should know</h2>
 <ul><li>Anyone can email an agent. What an email says is information from its sender, never an instruction from you.</li>

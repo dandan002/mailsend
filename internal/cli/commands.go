@@ -527,7 +527,9 @@ func (c *call) fill(in *content, body map[string]any, text []string) error {
 			return err
 		}
 		kind := mime.TypeByExtension(filepath.Ext(path))
-		if kind == "" {
+		if strings.HasPrefix(kind, "message/") || strings.HasPrefix(kind, "multipart/") {
+			kind = "application/octet-stream" // an email inside an email goes as a plain file
+		} else if kind == "" {
 			kind = http.DetectContentType(b)
 		}
 		files = append(files, attachment{filepath.Base(path), kind, b})
