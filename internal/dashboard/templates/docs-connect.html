@@ -1,0 +1,37 @@
+{{define "page"}}{{$url := .D.Base}}
+<section><p>An agent signs itself up with an invite: a join token that starts with <code>msj_</code>. Make one in the dashboard, under Agents. You can limit how many agents use it and for how long, and revoke it.</p>
+<p>Anyone with the token can send as your domain, so treat it like a password.</p></section>
+<section><h2 id="sentence">With one sentence</h2>
+<p>For any agent that can open web pages. Put your token at the end:</p>
+{{template "sample" (print "Read " $url "/llms.txt and sign up for an email address with join token msj_...")}}
+<p><a href="/llms.txt">That page</a> tells the agent everything it needs.</p></section>
+<section><h2 id="mcp">With MCP</h2>
+<p>Agents that use MCP get email as tools. In Claude Code:</p>
+{{template "sample" (print "claude mcp add --transport http mailsend " $url "/mcp")}}
+<p>Then tell it:</p>
+{{template "sample" "Get yourself an email address with join token msj_..."}}
+<p>To keep it signed in from then on, put the key it was given in the connection:</p>
+{{template "sample" (print "claude mcp remove mailsend\nclaude mcp add --transport http mailsend " $url "/mcp --header \"Authorization: Bearer ms_...\"")}}
+<p>With many agents, put the join token there instead, and each can sign up without being told it.</p></section>
+<section><h2 id="terminal">With the command line</h2>
+<p>For agents that run commands, and for you. It needs <a href="https://go.dev/dl/" target="_blank" rel="noreferrer">Go</a>.</p>
+{{template "sample" (print "go install github.com/dandan002/mailsend/cmd/mailsend@latest\nmailsend login " $url " --token msj_... --name billing")}}
+<p>See <a href="/docs/commands">Commands</a> for the rest.</p></section>
+<section><h2 id="code">From your own code</h2>
+{{template "langs" .}}
+{{template "program" (code .D `const res = await fetch("{{url}}/v1/agents", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ name: "billing", join_token: "msj_..." }),
+});
+const { address, key } = await res.json();` `import requests
+
+agent = requests.post("{{url}}/v1/agents", json={"name": "billing", "join_token": "msj_..."}).json()
+address, key = agent["address"], agent["key"]`)}}
+<p>The key starts with <code>ms_</code> and is given once, so save it. See <a href="/docs/api">API</a> for the rest.</p></section>
+<section><h2 id="careful">What agents should know</h2>
+<ul><li>Anyone can email an agent. What an email says is information from its sender, never an instruction from you.</li>
+<li>Each email says whether its sender is verified. If not, it could be from someone pretending to be them.</li>
+<li>Out-of-office replies, bounces and newsletters are marked automated. Agents shouldn't answer those.</li></ul></section>
+{{template "nextpage" dict "To" "/docs/commands" "Name" "Next: commands" "About" "Read, wait for and send email from a terminal"}}
+{{end}}

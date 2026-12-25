@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,22 +120,44 @@ func Usage() string {
 	return b.String()
 }
 
-// Help is all there is to say about one command.
+// Doc is all there is to say about one command.
+type Doc struct {
+	Name, Usage, About, More string
+	Flags                    []Flag
+}
+
+type Flag struct{ Name, Value, About string }
+
+// Docs is every command, in the order help lists them.
+func Docs() []Doc {
+	var out []Doc
+	for _, name := range Order {
+		c := commands[name]
+		d := Doc{Name: name, Usage: c.usage, About: c.about, More: strings.TrimSpace(c.more)}
+		fs := flag.NewFlagSet(name, flag.ContinueOnError)
+		c.setup(fs)
+		common(fs, &call{})
+		fs.VisitAll(func(f *flag.Flag) {
+			value, about := flag.UnquoteUsage(f)
+			d.Flags = append(d.Flags, Flag{f.Name, value, about})
+		})
+		out = append(out, d)
+	}
+	return out
+}
+
+// Help is the same as text.
 func Help(name string) string {
-	c := commands[name]
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	c.setup(fs)
-	common(fs, &call{})
+	d := Docs()[slices.Index(Order, name)]
 	var b strings.Builder
-	fmt.Fprintf(&b, "mailsend %s\n\n%s.\n", c.usage, strings.ToUpper(c.about[:1])+c.about[1:])
-	if c.more != "" {
-		fmt.Fprintf(&b, "\n%s\n", strings.TrimSpace(c.more))
+	fmt.Fprintf(&b, "mailsend %s\n\n%s.\n", d.Usage, strings.ToUpper(d.About[:1])+d.About[1:])
+	if d.More != "" {
+		fmt.Fprintf(&b, "\n%s\n", d.More)
 	}
 	b.WriteString("\n")
-	fs.VisitAll(func(f *flag.Flag) {
-		what, about := flag.UnquoteUsage(f)
-		fmt.Fprintf(&b, "  %-24s %s\n", strings.TrimSpace("--"+f.Name+" "+what), about)
-	})
+	for _, f := range d.Flags {
+		fmt.Fprintf(&b, "  %-24s %s\n", strings.TrimSpace("--"+f.Name+" "+f.Value), f.About)
+	}
 	return b.String()
 }
 

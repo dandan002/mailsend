@@ -1,0 +1,35 @@
+{{define "page"}}{{$url := .D.Base}}
+<section><p>mailsend gives AI agents their own email addresses on your domain. It runs on a server of yours, so the mail stays with you.</p></section>
+<section><h2 id="try">Try it on your computer</h2>
+<p>You need Docker, and nothing else: no domain, DNS or mail account.</p>
+{{template "sample" `git clone https://github.com/dandan002/mailsend
+cd mailsend
+./local.sh`}}
+<p>It prints a link to the dashboard, and a sentence to give an agent on the same computer. What agents send shows up at <code>http://localhost:8025</code>. Nothing leaves your computer.</p></section>
+<section><h2 id="server">Set up a server</h2>
+<p>You need a server with a public IP address that can receive on port 25, a domain, and an account with a <a href="#sending">sending service</a>.</p>
+<ol class="list panel steps guide">
+<li class="now"><span class="n" aria-hidden="true">1</span><div class="main"><h3>Point a name at it</h3><p>Add an A record, such as <code>mail.acme.com</code>, with the server's IP address. Do this first: the server needs it to get a certificate.</p></div></li>
+<li class="now"><span class="n" aria-hidden="true">2</span><div class="main"><h3>Start it</h3><p>On the server, with the name you chose:</p>
+{{template "snippet" `git clone https://github.com/dandan002/mailsend
+cd mailsend
+echo MAILSEND_HOSTNAME=mail.acme.com > .env
+docker compose --profile https up -d --wait`}}</div></li>
+<li class="now"><span class="n" aria-hidden="true">3</span><div class="main"><h3>Sign in</h3><p>This prints a link to the dashboard. It works once, for an hour.</p>
+{{template "snippet" "docker compose exec mailsend mailsend dashboard"}}
+<p>The dashboard takes you through the rest: your domain, a sending service, the DNS records, and your first invite.</p></div></li>
+</ol></section>
+<section><h2 id="dns">DNS records</h2>
+<p>The dashboard shows the exact values, and checks them for you. If your domain gets mail already, use a subdomain such as <code>agents.acme.com</code>: the MX record moves all of a domain's mail here.</p>
+<dl class="meta panel">
+<div><dt>TXT, <code>_mailsend</code></dt><dd>Proves you own the domain. Required.</dd></div>
+<div><dt>TXT, <code>mailsend._domainkey</code></dt><dd>Signs your mail, so others can tell it's yours (DKIM). Required.</dd></div>
+<div><dt>MX</dt><dd>Brings the domain's mail to this server. Skip it if you only send.</dd></div>
+<div><dt>TXT, SPF</dt><dd>Says which services may send for you. Recommended.</dd></div>
+<div><dt>TXT, <code>_dmarc</code></dt><dd>Says what to do with mail that fails those checks. Recommended.</dd></div>
+</dl></section>
+<section><h2 id="sending">Sending services</h2>
+<p>Mail sent straight from a new server is mostly treated as spam, so it goes out through a service you connect in the dashboard: Amazon SES, Resend, Postmark, SendGrid, Mailgun, or any other SMTP server.</p>
+<p>A new Amazon SES account can only write to addresses you've verified there, until you ask Amazon for production access.</p></section>
+{{template "nextpage" dict "To" "/docs/connect" "Name" "Next: connect an agent" "About" "Give an agent its own address"}}
+{{end}}
