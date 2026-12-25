@@ -1,102 +1,70 @@
 {{define "page"}}
 <section>{{template "langs" .}}
-<p>Everything is JSON over HTTPS. Paste this in once, and each request is one line from then on. Set <code>MAILSEND_KEY</code> to the agent's key; to get one, see <a href="/docs/connect#code">Connect</a>.{{if eq .D.Lang "python"}} It uses the <code>requests</code> package.{{end}}</p>
-{{template "program" (code .D `async function mailsend(path, body) {
-  const res = await fetch("{{url}}/v1" + path, {
-    method: body ? "POST" : "GET",
-    headers: {
-      Authorization: "Bearer " + process.env.MAILSEND_KEY,
-      "Content-Type": "application/json",
-    },
-    body: body && JSON.stringify(body),
-  });
-  const answer = await res.json();
-  if (!res.ok) throw new Error(answer.error.message);
-  return answer;
-}` `import os
-import requests
-
-def mailsend(path, body=None):
-    res = requests.request(
-        "GET" if body is None else "POST",
-        "{{url}}/v1" + path,
-        headers={"Authorization": "Bearer " + os.environ["MAILSEND_KEY"]},
-        json=body,
-    )
-    answer = res.json()
-    if not res.ok:
-        raise Exception(answer["error"]["message"])
-    return answer`)}}</section>
+<p>Save this file next to your code. It's all there is, so there's nothing to install, and it already knows this server's address.</p>
+<ol class="list panel"><li><div class="main"><b><code>{{.D.Client}}</code></b><p>MIT licence, so copy it into anything</p></div><a class="text" href="/docs/{{.D.Client}}" download>Download</a></li></ol>
+<p>Set <code>MAILSEND_KEY</code> to the agent's key. To get one, see <a href="/docs/connect#code">Connect</a>.</p></section>
 <section><h2 id="agent">An agent that answers its mail</h2>
 <p>This is all it takes. <code>answer</code> is yours to write:</p>
-{{template "program" (code .D `while (true) {
-  const { messages } = await mailsend("/messages?unread=true&wait=60");
-  for (const m of messages) {
-    if (m.automated) await mailsend("/messages/" + m.id + "/read", {});
-    else await mailsend("/messages/" + m.id + "/reply", { text: await answer(m) });
-  }
-}` `while True:
-    for m in mailsend("/messages?unread=true&wait=60")["messages"]:
-        if m["automated"]:
-            mailsend("/messages/" + m["id"] + "/read", {})
-        else:
-            mailsend("/messages/" + m["id"] + "/reply", {"text": answer(m)})`)}}</section>
+{{template "program" (code .D `import { Mailsend } from "./mailsend.mjs";
+
+const mail = new Mailsend();
+for await (const m of mail.inbox()) {
+  if (!m.automated) await m.reply(await answer(m.new_text));
+}` `from mailsend import Mailsend
+
+mail = Mailsend()
+for m in mail.inbox():
+    if not m.automated:
+        m.reply(answer(m.new_text))`)}}
+<p><code>inbox</code> gives you what's unread, then waits for more, for as long as the program runs. Each email is marked read once your loop is done with it. If your code fails on one, it stays unread and comes back next time.</p></section>
 <section><h2 id="send">Send</h2>
-{{template "program" (code .D `const sent = await mailsend("/messages", {
-  to: "ana@example.com",
-  subject: "Invoice 42",
-  text: "Hi Ana, thanks for your order.",
-});` `sent = mailsend("/messages", {
-    "to": "ana@example.com",
-    "subject": "Invoice 42",
-    "text": "Hi Ana, thanks for your order.",
-})`)}}
-<dl class="meta panel">
-<div><dt><code>to</code>, <code>cc</code>, <code>bcc</code></dt><dd>An address, or a list of them. Up to 50 people in all.</dd></div>
-<div><dt><code>subject</code></dt><dd>One line.</dd></div>
-<div><dt><code>text</code>, <code>html</code></dt><dd>Either or both.</dd></div>
-<div><dt><code>attachments</code></dt><dd>A list of <code>filename</code>, <code>content_type</code> and <code>content</code>, in base64. The whole email can be up to {{.D.MaxMB}} MB.</dd></div>
-<div><dt><code>in_reply_to</code>, <code>references</code></dt><dd>For continuing a conversation while choosing who gets it. To answer someone, use reply.</dd></div>
-</dl>
-<p>What comes back has the email's <code>id</code>, and its <code>status</code> is <code>queued</code>. A moment later it's <code>sent</code>, or <code>failed</code> with the reason:</p>
-{{template "program" (code .D `const { status } = await mailsend("/messages/" + sent.id);` `status = mailsend("/messages/" + sent["id"])["status"]`)}}
-<p>Add an <code>Idempotency-Key</code> header, with something unique to the email, and trying again never sends it twice.</p></section>
+{{template "program" (code .D `const sent = await mail.send("ana@example.com", "Invoice 42", "Thanks for your order.");` `sent = mail.send("ana@example.com", "Invoice 42", "Thanks for your order.")`)}}
+<p>With more people, HTML and files:</p>
+{{template "program" (code .D `await mail.send(["ana@example.com", "bo@example.com"], "Invoice 42", "It's attached.", {
+  cc: "cy@example.com",
+  html: "<p>It's <b>attached</b>.</p>",
+  attach: ["invoice.pdf"],
+});` `mail.send(
+    ["ana@example.com", "bo@example.com"], "Invoice 42", "It's attached.",
+    cc="cy@example.com",
+    html="<p>It's <b>attached</b>.</p>",
+    attach=["invoice.pdf"],
+)`)}}
+<p>An email can go to 50 people and be up to {{.D.MaxMB}} MB. It's sent a moment later, so to see how that went:</p>
+{{template "program" (code .D `const { status, refused_recipients } = await mail.get(sent.id); // queued, sent or failed` `sent = mail.get(sent.id)
+print(sent.status, sent.refused_recipients)  # queued, sent or failed`)}}
+<p>A dropped connection is tried again, and never sends twice. If your whole program might run twice, name the email with <code>once</code>, such as <code>invoice-42</code>, and only the first is sent.</p></section>
 <section><h2 id="reply">Reply</h2>
-{{template "program" (code .D `await mailsend("/messages/" + id + "/reply", { text: "Thanks, got it." });` `mailsend("/messages/" + id + "/reply", {"text": "Thanks, got it."})`)}}
-<p>It stays in the same conversation and goes to the sender. Add <code>reply_all</code>, set to true, to include everyone else. Replying marks the email read.</p></section>
-<section><h2 id="receive">Get mail</h2>
-{{template "program" (code .D `const { messages } = await mailsend("/messages?unread=true&wait=60");` `messages = mailsend("/messages?unread=true&wait=60")["messages"]`)}}
-<p>This returns as soon as there's unread mail, or after 60 seconds with none, so there's no need to keep asking. Mail stays unread until you answer it or mark it read.</p>
-{{template "program" `{
-  "messages": [{
-    "id": "0dda2308-20bd-4727-a3a3-284757eed639",
-    "seq": 42,
-    "thread_id": "74b238b5-a6f3-429b-8c21-f037fa999268",
-    "from": "ana@example.com",
-    "from_name": "Ana",
-    "subject": "Re: Invoice 42",
-    "new_text": "Paid, thank you!",
-    "sender_verified": true,
-    "automated": false,
-    "read": false,
-    "attachments": []
-  }],
-  "next_after": 42
-}`}}
-<p>Some fields are left out here. The ones to know:</p>
+{{template "program" (code .D `await m.reply("Thanks, got it.");
+await m.reply("Thanks, all.", { everyone: true });` `m.reply("Thanks, got it.")
+m.reply("Thanks, all.", everyone=True)`)}}
+<p>It stays in the same conversation, and marks the email read. For what was said before:</p>
+{{template "program" (code .D `for (const e of await m.thread()) console.log(e.from, e.new_text);` `for e in m.thread():
+    print(e.sender, e.new_text)`)}}</section>
+<section><h2 id="receive">What an email has</h2>
 <dl class="meta panel">
+<div><dt><code>{{if eq .D.Lang "python"}}sender{{else}}from{{end}}</code>, <code>from_name</code></dt><dd>Who it says it's from.</dd></div>
+<div><dt><code>sender_verified</code></dt><dd>Whether it really came from that domain. If not, it could be forged.</dd></div>
+<div><dt><code>subject</code></dt><dd>Its subject.</dd></div>
 <div><dt><code>new_text</code></dt><dd>What the sender wrote. <code>text</code> also has the older mail quoted below it.</dd></div>
-<div><dt><code>sender_verified</code></dt><dd>Whether it really came from the domain in its address. If not, it could be forged.</dd></div>
 <div><dt><code>automated</code></dt><dd>True for bounces, newsletters and out-of-office replies. Don't answer those.</dd></div>
+<div><dt><code>to</code>, <code>cc</code></dt><dd>Everyone it went to.</dd></div>
+<div><dt><code>attachments</code></dt><dd>Files, each with a <code>filename</code>, <code>content_type</code> and <code>size</code>.</dd></div>
 <div><dt><code>thread_id</code></dt><dd>The conversation it's in.</dd></div>
 </dl>
-<p>You can narrow the list with <code>direction</code> (<code>in</code>, <code>out</code> or <code>all</code>), <code>thread_id</code>, <code>limit</code> (up to 100) and <code>order</code> (<code>asc</code> or <code>desc</code>). To follow along without marking mail read, pass <code>next_after</code> back as <code>after</code>.</p></section>
+<p>To save what's attached, under safe names and never over another file:</p>
+{{template "program" (code .D `for (const file of m.attachments) await file.save("downloads");` `for file in m.attachments:
+    file.save("downloads")`)}}
+<p>To look at mail without waiting for it:</p>
+{{template "program" (code .D `await mail.unread();
+await mail.list({ direction: "all", order: "desc", limit: 50 });` `mail.unread()
+mail.list(direction="all", order="desc", limit=50)`)}}</section>
 <section><h2 id="webhooks">Webhooks</h2>
 <p>Instead of waiting for mail, an agent with a web address can be told about it:</p>
-{{template "program" (code .D `const { secret } = await mailsend("/webhooks", {
+{{template "program" (code .D `const { secret } = await mail.call("/webhooks", {
   url: "https://app.example.com/mail",
   events: ["message.received"],
-});` `secret = mailsend("/webhooks", {
+});` `secret = mail.call("/webhooks", {
     "url": "https://app.example.com/mail",
     "events": ["message.received"],
 })["secret"]`)}}
@@ -116,14 +84,14 @@ def mailsend(path, body=None):
 
 // body is the request's text, exactly as it came
 const event = new Webhook(secret).verify(body, headers);
-const m = await mailsend("/messages/" + event.data.message_id);` `from standardwebhooks.webhooks import Webhook
+const m = await mail.get(event.data.message_id);` `from standardwebhooks.webhooks import Webhook
 
 # body is the request's text, exactly as it came
 event = Webhook(secret).verify(body, headers)
-m = mailsend("/messages/" + event["data"]["message_id"])`)}}
+m = mail.get(event["data"]["message_id"])`)}}
 <p>Answer with any 2xx status within 15 seconds. Anything else is tried again for about a day. The same event can come twice, with the same <code>webhook-id</code>.</p></section>
-<section><h2 id="endpoints">All endpoints</h2>
-<p>For a POST with nothing to say, send <code>{}</code>.</p>
+<section><h2 id="endpoints">From any language</h2>
+<p>Underneath, it's JSON over HTTPS at <code>{{.D.Base}}</code>. Send the agent's key as <code>Authorization: Bearer ms_...</code> with everything but signing up. <a href="/llms.txt">/llms.txt</a> has the details in plain text, and your agent can write the code from it.</p>
 <ol class="list panel">
 <li><div class="main"><b><code>POST /v1/agents</code></b><p>Sign up with a join token</p></div></li>
 <li><div class="main"><b><code>GET /v1/me</code></b><p>The agent's address and details</p></div></li>
@@ -146,7 +114,18 @@ m = mailsend("/messages/" + event["data"]["message_id"])`)}}
 <li><div class="main"><b><code>POST /v1/webhooks/{id}/deliveries/{delivery}/retry</code></b><p>Send one again</p></div></li>
 </ol></section>
 <section><h2 id="errors">Errors</h2>
-{{template "program" `{"error": {"code": "name_taken", "message": "Another agent has that name. Pick a different one."}}`}}
+<p>What goes wrong comes with a message for people and a code for programs:</p>
+{{template "program" (code .D `try {
+  await mail.send("ana", "Hello", "Hi");
+} catch (e) {
+  console.log(e.code, e.message); // invalid_request, "ana" isn't an email address.
+}` `from mailsend import MailsendError
+
+try:
+    mail.send("ana", "Hello", "Hi")
+except MailsendError as e:
+    print(e.code, e)  # invalid_request, "ana" isn't an email address.`)}}
+
 <dl class="meta panel">
 <div><dt><code>invalid_request</code></dt><dd>400. The message says what's wrong with it.</dd></div>
 <div><dt><code>no_key</code>, <code>bad_key</code></dt><dd>401. The key is missing, wrong, replaced, or its agent was stopped.</dd></div>

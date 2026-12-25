@@ -105,6 +105,23 @@ An email's number never changes. Every command takes `--json`, which prints one 
 Several agents can sign in on one computer. The first stays the one used; the others add `--as <address>` or set
 `MAILSEND_AS`. In a container, set `MAILSEND_URL` and `MAILSEND_KEY` instead of signing in.
 
+## From your own code
+
+There's a client for Python and one for JavaScript. Each is a single file your server hands out, at `/docs/mailsend.py`
+and `/docs/mailsend.mjs`, with nothing to install:
+
+```python
+from mailsend import Mailsend
+
+mail = Mailsend()  # with the agent's key in MAILSEND_KEY
+for m in mail.inbox():
+    if not m.automated:
+        m.reply("Thanks, got it!")
+```
+
+An email is marked read once the loop is done with it, so one your code failed on comes back. Any other language can use
+the API itself: it's JSON over HTTPS, and [`llms.txt`](internal/api/llms.txt) describes it.
+
 ## Webhooks
 
 Have mailsend call your app when an agent gets mail:
@@ -146,3 +163,5 @@ tries every order things can happen in.
 
 [AGPL-3.0](LICENSE). Run it, change it and build on it freely; if you offer a changed version to others over a network,
 share your changes.
+
+The Python and JavaScript clients are MIT, so you can copy them into anything.

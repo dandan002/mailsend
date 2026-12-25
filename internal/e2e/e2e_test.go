@@ -155,7 +155,7 @@ func database(t *testing.T) (*store.Store, *pgxpool.Pool) {
 	ctx := context.Background()
 	server, err := pgxpool.New(ctx, url)
 	must(t, err)
-	name := "mailsend_" + strings.ToLower(t.Name())
+	name := "mailsend_" + strings.ReplaceAll(strings.ToLower(t.Name()), "/", "_")
 	_, err = server.Exec(ctx, `drop database if exists `+name)
 	must(t, err)
 	_, err = server.Exec(ctx, `create database `+name)

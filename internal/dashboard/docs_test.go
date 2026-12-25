@@ -14,10 +14,13 @@ import (
 	"github.com/dandan002/mailsend/internal/config"
 )
 
+func docsHandler() http.Handler {
+	return New(config.Config{Hostname: "mail.a.example", BaseURL: "https://mail.a.example", MaxMessageBytes: 7 << 20, SendsPerHour: 1234}, "", nil, nil, nil, nil, nil, nil, nil).Handler(http.NotFoundHandler())
+}
+
 // docsPages is each page of the docs as someone who isn't signed in gets it.
 func docsPages(t *testing.T) map[string]string {
-	d := New(config.Config{Hostname: "mail.a.example", BaseURL: "https://mail.a.example", MaxMessageBytes: 7 << 20, SendsPerHour: 1234}, "", nil, nil, nil, nil, nil, nil, nil)
-	h := d.Handler(http.NotFoundHandler())
+	h := docsHandler()
 	out := map[string]string{}
 	for _, p := range docPages {
 		w := httptest.NewRecorder()
@@ -115,6 +118,11 @@ func TestDocsLinks(t *testing.T) {
 				to = path
 			}
 			there, ok := pages[to]
+			if strings.HasPrefix(to, "/docs/mailsend.") {
+				w := httptest.NewRecorder()
+				docsHandler().ServeHTTP(w, httptest.NewRequest("GET", to, nil))
+				ok = w.Code == http.StatusOK && strings.Contains(w.Body.String(), `SERVER = "https://mail.a.example"`)
+			}
 			if strings.HasPrefix(to, "/docs") && !ok || at != "" && ok && !strings.Contains(there, ` id="`+at+`"`) {
 				t.Errorf("%s links to %s#%s, which isn't there", path, to, at)
 			}
